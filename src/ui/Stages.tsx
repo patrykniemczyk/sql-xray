@@ -1,3 +1,4 @@
+import { Fragment } from "react";
 import type { FromStage, QueryResult, SelectStage } from "../engine/execute";
 import { FilterView } from "./FilterView";
 import { GroupView } from "./GroupView";
@@ -17,21 +18,28 @@ export function Stages({ result }: { result: QueryResult }) {
   const limitStep = orderStep + (order ? 1 : 0);
   // Without these stages SELECT already shows the answer.
   const reshaped = Boolean(distinct || order || limit);
+  const pipeline = [
+    `FROM: ${from.tables.map((table) => format(table.rows.length)).join(", ")}`,
+    ...joins.map((join) => `JOIN: ${format(join.total)}`),
+    where && `WHERE: ${format(where.kept)}`,
+    group && `GROUP BY: ${format(group.groups.length)}`,
+    having && `HAVING: ${format(having.kept)}`,
+    `SELECT: ${format(select.rows.length)}`,
+    distinct && `DISTINCT: ${format(distinct.rows.length)}`,
+    order && `ORDER BY: ${format(order.rows.length)}`,
+    limit && `LIMIT: ${format(limit.kept)}`,
+  ].filter((part) => typeof part === "string");
+
   return (
     <>
       <p className="pipeline" data-testid="pipeline">
-        FROM: {from.tables.map((table) => format(table.rows.length)).join(", ")} →{" "}
-        {joins.map((join, index) => (
+        {pipeline.map((part, index) => (
           // biome-ignore lint/suspicious/noArrayIndexKey: steps never reorder
-          <span key={index}>JOIN: {format(join.total)} → </span>
+          <Fragment key={index}>
+            {index > 0 && <span className="arrow"> → </span>}
+            <span className="pill">{part}</span>
+          </Fragment>
         ))}
-        {where && <>WHERE: {format(where.kept)} → </>}
-        {group && <>GROUP BY: {format(group.groups.length)} → </>}
-        {having && <>HAVING: {format(having.kept)} → </>}
-        SELECT: {format(select.rows.length)}
-        {distinct && <> → DISTINCT: {format(distinct.rows.length)}</>}
-        {order && <> → ORDER BY: {format(order.rows.length)}</>}
-        {limit && <> → LIMIT: {format(limit.kept)}</>}
       </p>
       <FromView stage={from} />
       {joins.map((join, index) => (

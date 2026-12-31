@@ -60,8 +60,8 @@ export function FilterView({ stage, step, by = [] }: Props) {
           {format(rejectedRows.length)} odrzuconych.
         </p>
       )}
-      <fieldset>
-        <legend>{memberColumns ? "Pokaż grupy" : "Pokaż wiersze"}</legend>
+      <fieldset className="segmented">
+        <legend className="sr-only">{memberColumns ? "Pokaż grupy" : "Pokaż wiersze"}</legend>
         {FILTERS.filter((option) => allRows || option.id !== "all").map((option) => (
           <label key={option.id}>
             <input

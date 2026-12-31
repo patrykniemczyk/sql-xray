@@ -1,78 +1,15 @@
 import type { Diagnostic } from "@codemirror/lint";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { sampleDatabase } from "../data/sample";
 import { type QueryResult, runQuery } from "../engine/execute";
 import { quoteName } from "../engine/parser";
 import { type Database, SqlError, type Table } from "../engine/types";
 import { DataPanel } from "./DataPanel";
+import { Examples, FIRST_QUERY } from "./Examples";
+import { ImportForm } from "./ImportForm";
 import { SqlEditor } from "./SqlEditor";
 import { Stages } from "./Stages";
-
-const EXAMPLES = [
-  {
-    label: "Dwa warunki",
-    sql: "SELECT imie, nazwisko, srednia\nFROM uczniowie\nWHERE srednia > 4 AND miasto = 'Kraków';",
-  },
-  { label: "Pułapka: = NULL", sql: "SELECT * FROM uczniowie\nWHERE miasto = NULL;" },
-  {
-    label: "Pułapka: AND i OR",
-    sql: "SELECT imie, klasa, miasto FROM uczniowie\nWHERE klasa = '4A' OR klasa = '4B' AND miasto = 'Kraków';",
-  },
-  {
-    label: "Funkcje i daty",
-    sql: "SELECT CONCAT(imie, ' ', nazwisko) AS uczen, YEAR(data_urodzenia) AS rocznik\nFROM uczniowie\nWHERE MONTH(data_urodzenia) <= 3;",
-  },
-  {
-    label: "NULL a „różne od”",
-    sql: "SELECT nazwisko, miasto FROM uczniowie\nWHERE miasto <> 'Kraków';",
-  },
-  {
-    label: "Złączenie tabel",
-    sql: "SELECT imie, nazwisko, tytul\nFROM uczniowie\nJOIN wypozyczenia ON uczniowie.id = wypozyczenia.id_ucznia;",
-  },
-  {
-    label: "Kto nic nie wypożyczył",
-    sql: "SELECT imie, nazwisko\nFROM uczniowie AS u\nLEFT JOIN wypozyczenia AS w ON u.id = w.id_ucznia\nWHERE w.id IS NULL;",
-  },
-  {
-    label: "Pułapka: LEFT JOIN i WHERE",
-    sql: "SELECT imie, nazwisko, tytul\nFROM uczniowie AS u\nLEFT JOIN wypozyczenia AS w ON u.id = w.id_ucznia\nWHERE tytul = 'Lalka';",
-  },
-  {
-    label: "Pułapka: brak warunku",
-    sql: "SELECT nazwisko, tytul\nFROM uczniowie, wypozyczenia;",
-  },
-  {
-    label: "Grupowanie",
-    sql: "SELECT klasa, COUNT(*) AS uczniow, AVG(srednia) AS srednia_klasy\nFROM uczniowie\nGROUP BY klasa;",
-  },
-  {
-    label: "WHERE i HAVING",
-    sql: "SELECT klasa, COUNT(*) AS ile\nFROM uczniowie\nWHERE srednia > 3.5\nGROUP BY klasa\nHAVING COUNT(*) >= 2;",
-  },
-  {
-    label: "Pułapka: COUNT(*)",
-    sql: "SELECT imie, nazwisko, COUNT(*) AS wypozyczen\nFROM uczniowie AS u\nLEFT JOIN wypozyczenia AS w ON u.id = w.id_ucznia\nGROUP BY u.id;",
-  },
-  {
-    label: "Pułapka: grupowanie po nazwisku",
-    sql: "SELECT nazwisko, COUNT(*) AS wypozyczen\nFROM uczniowie AS u\nJOIN wypozyczenia AS w ON u.id = w.id_ucznia\nGROUP BY nazwisko;",
-  },
-  {
-    label: "Sortowanie",
-    sql: "SELECT imie, nazwisko, klasa\nFROM uczniowie\nORDER BY klasa, srednia DESC;",
-  },
-  {
-    label: "Bez powtórzeń",
-    sql: "SELECT DISTINCT miasto\nFROM uczniowie\nORDER BY miasto;",
-  },
-  {
-    label: "Pułapka: remis i LIMIT",
-    sql: "SELECT imie, nazwisko, srednia\nFROM uczniowie\nORDER BY srednia DESC\nLIMIT 3;",
-  },
-];
-
-const FIRST_QUERY = EXAMPLES[0]?.sql ?? "";
+import { useFileQueue } from "./useFileQueue";
 
 type Outcome = { sql: string } & ({ result: QueryResult } | { error: SqlError });
 
@@ -114,9 +51,15 @@ export function App() {
   const stale = sql !== executed;
   const diagnostics = useMemo(() => (stale ? [] : diagnosticsFor(outcome)), [outcome, stale]);
 
+  const files = useFileQueue();
+  const results = useRef<HTMLDivElement>(null);
+
   const run = (query: string) => {
     setSql(query);
     setExecuted(query);
+    // The side panel stays on screen, so the results may be scrolled far down.
+    const top = results.current?.getBoundingClientRect().top ?? 0;
+    if (top < 0) results.current?.scrollIntoView();
   };
 
   const addTable = (table: Table) => {
@@ -135,47 +78,75 @@ export function App() {
   };
 
   return (
-    <main>
-      <h1>sql-xray</h1>
-      <p>Rentgen zapytań SQL do zadań maturalnych z informatyki.</p>
+    <>
+      <header className="topbar">
+        <h1>sql-xray</h1>
+        <p>Rentgen zapytań SQL do zadań maturalnych z informatyki.</p>
+      </header>
 
-      <DataPanel database={database} isSample={isSample} onAdd={addTable} onRemove={removeTable} />
+      <main className="layout">
+        <div className="side">
+          <section className="card" aria-label="Zapytanie">
+            <SqlEditor
+              value={sql}
+              diagnostics={diagnostics}
+              onChange={setSql}
+              onRun={() => run(sql)}
+            />
+            <div className="run-row">
+              <button type="button" className="primary" onClick={() => run(sql)}>
+                <span aria-hidden="true">▶ </span>Prześwietl
+              </button>
+              <span className="note">
+                <kbd>Ctrl</kbd> + <kbd>Enter</kbd>
+              </span>
+            </div>
+            {stale && <p className="note">Wynik pokazuje poprzednią wersję zapytania.</p>}
+          </section>
 
-      {isSample && (
-        <fieldset className="examples">
-          <legend>Przykłady</legend>
-          {EXAMPLES.map((example) => (
-            <button type="button" key={example.label} onClick={() => run(example.sql)}>
-              {example.label}
-            </button>
-          ))}
-        </fieldset>
-      )}
+          {isSample && <Examples current={executed} onPick={run} />}
 
-      <SqlEditor value={sql} diagnostics={diagnostics} onChange={setSql} onRun={() => run(sql)} />
-      <p>
-        <button type="button" className="run" onClick={() => run(sql)}>
-          Prześwietl
-        </button>{" "}
-        <span className="note">Ctrl+Enter</span>
-        {stale && <span className="note"> · Poniżej wynik poprzedniej wersji zapytania.</span>}
-      </p>
+          <DataPanel
+            database={database}
+            isSample={isSample}
+            problem={files.problem}
+            onChoose={files.choose}
+            onRemove={removeTable}
+          />
+        </div>
 
-      {"error" in outcome ? (
-        <p className="message error" role="alert">
-          {outcome.error.message}
-        </p>
-      ) : (
-        <>
-          {outcome.result.pitfalls.map((pitfall, index) => (
-            // biome-ignore lint/suspicious/noArrayIndexKey: the list is replaced as a whole
-            <p key={index} className="message warning" role="status">
-              <strong>Pułapka:</strong> {pitfall.message}
+        <div className="results" ref={results}>
+          {files.current && (
+            <ImportForm
+              key={files.current.id}
+              fileName={files.current.name}
+              bytes={files.current.bytes}
+              existing={isSample ? [] : database.map((table) => table.name)}
+              onAdd={(table) => {
+                addTable(table);
+                files.done();
+              }}
+              onCancel={files.done}
+            />
+          )}
+
+          {"error" in outcome ? (
+            <p className="message error" role="alert">
+              {outcome.error.message}
             </p>
-          ))}
-          <Stages key={executed} result={outcome.result} />
-        </>
-      )}
-    </main>
+          ) : (
+            <>
+              {outcome.result.pitfalls.map((pitfall, index) => (
+                // biome-ignore lint/suspicious/noArrayIndexKey: the list is replaced as a whole
+                <p key={index} className="message warning" role="status">
+                  <strong>Pułapka:</strong> {pitfall.message}
+                </p>
+              ))}
+              <Stages key={executed} result={outcome.result} />
+            </>
+          )}
+        </div>
+      </main>
+    </>
   );
 }

@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { ColumnType, Table } from "../engine/types";
 import { decode, detectEncoding, ENCODINGS, type Encoding } from "../import/decode";
 import { detectSeparator, SEPARATORS, type Separator, splitRecords } from "../import/records";
@@ -35,6 +35,12 @@ export function ImportForm({ fileName, bytes, existing, onAdd, onCancel }: Props
   const [name, setName] = useState(() => tableName(fileName));
   const [columns, setColumns] = useState<ColumnChoice[]>([]);
   const { encoding, separator, hasHeader } = settings;
+  const form = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    // Braces matter: scrolling may return a promise, which is not an effect cleanup.
+    form.current?.scrollIntoView({ block: "nearest" });
+  }, []);
 
   const records = useMemo(
     () => splitRecords(decode(bytes, encoding), separator),
@@ -59,7 +65,7 @@ export function ImportForm({ fileName, bytes, existing, onAdd, onCancel }: Props
   };
 
   return (
-    <section className="import" aria-label="Import pliku">
+    <section ref={form} className="card import" aria-label="Import pliku">
       <h2>Import: {fileName}</h2>
       <div className="settings">
         <label>
@@ -159,7 +165,7 @@ export function ImportForm({ fileName, bytes, existing, onAdd, onCancel }: Props
       <p>
         <button
           type="button"
-          className="run"
+          className="primary"
           disabled={errors.length > 0}
           onClick={() => onAdd(table)}
         >

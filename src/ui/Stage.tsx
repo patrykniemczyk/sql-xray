@@ -13,13 +13,17 @@ interface StageProps {
 }
 
 export function Stage({ title, summary, children }: StageProps) {
+  const [, step, name = title] = title.match(/^(\d+)\. (.*)$/) ?? [];
   return (
-    <section aria-label={title}>
+    <section className={step ? "card stage" : "card stage final"} aria-label={title}>
       <details open>
         <summary>
-          <h2>{title}</h2> <span>{summary}</span>
+          <span className="step" aria-hidden="true">
+            {step ?? "✓"}
+          </span>
+          <h2>{name}</h2> <span className="summary">{summary}</span>
         </summary>
-        {children}
+        <div className="stage-body">{children}</div>
       </details>
     </section>
   );

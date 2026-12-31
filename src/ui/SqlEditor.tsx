@@ -1,7 +1,9 @@
 import { MySQL, sql } from "@codemirror/lang-sql";
+import { syntaxHighlighting } from "@codemirror/language";
 import { type Diagnostic, setDiagnostics } from "@codemirror/lint";
 import { Prec } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
+import { classHighlighter } from "@lezer/highlight";
 import { basicSetup } from "codemirror";
 import { useEffect, useRef } from "react";
 
@@ -39,6 +41,7 @@ export function SqlEditor({ value, diagnostics, onChange, onRun }: Props) {
         ),
         basicSetup,
         sql({ dialect: MySQL }),
+        syntaxHighlighting(classHighlighter),
         EditorView.lineWrapping,
         EditorView.contentAttributes.of({ "aria-label": "Zapytanie SQL" }),
         EditorView.updateListener.of((update) => {
