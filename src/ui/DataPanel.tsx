@@ -55,7 +55,7 @@ function TableEntry({ table, onRemove }: { table: DataTable; onRemove: (() => vo
         <button
           type="button"
           aria-expanded={open}
-          aria-label={`Podgląd tabeli ${name}`}
+          aria-label={open ? `Ukryj podgląd tabeli ${name}` : `Podgląd tabeli ${name}`}
           onClick={() => setOpen(!open)}
         >
           {open ? "ukryj" : "podgląd"}

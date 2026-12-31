@@ -25,7 +25,7 @@ test("previews the contents of a table", async ({ page }) => {
   const button = data.getByRole("button", { name: "Podgląd tabeli uczniowie" });
   await button.click();
   await expect(data.locator("tbody tr")).toHaveCount(12);
-  await button.click();
+  await data.getByRole("button", { name: "Ukryj podgląd tabeli uczniowie" }).click();
   await expect(data.getByRole("table")).toHaveCount(0);
 });
 

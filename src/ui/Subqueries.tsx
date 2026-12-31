@@ -1,8 +1,8 @@
-import { useMemo, useState } from "react";
+import { useContext, useMemo, useState } from "react";
 import type { QueryResult, SubqueryInfo, SubqueryRun } from "../engine/execute";
 import { toArray } from "../engine/list";
 import type { Value } from "../engine/types";
-import { format } from "./Stage";
+import { format, StageOwner } from "./Stage";
 import { Stages } from "./Stages";
 
 type Each = "wiersza" | "grupy";
@@ -56,13 +56,16 @@ export function Nested({
   sql: string;
   result: QueryResult;
 }) {
+  const outer = useContext(StageOwner);
   return (
     <section className="subquery" aria-label={title}>
       <h3>{title}</h3>
       <pre>
         <code>{dedent(sql)}</code>
       </pre>
-      <Stages result={result} nested />
+      <StageOwner value={outer ? `${outer}, ${title}` : title}>
+        <Stages result={result} nested />
+      </StageOwner>
     </section>
   );
 }

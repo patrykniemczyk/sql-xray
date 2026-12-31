@@ -1,6 +1,7 @@
 import type { GroupStage } from "../engine/execute";
 import { ValueCell } from "./cells";
 import { GroupRows, groupTitle, useGroupRows } from "./groupRows";
+import { Scroll } from "./Scroll";
 import { format, Stage } from "./Stage";
 import { usePaged } from "./usePaged";
 
@@ -22,7 +23,7 @@ export function GroupView({ stage, step }: { stage: GroupStage; step: number }) 
         </p>
       )}
       {pager}
-      <div className="scroll">
+      <Scroll>
         <table>
           <thead>
             <tr>
@@ -50,7 +51,7 @@ export function GroupView({ stage, step }: { stage: GroupStage; step: number }) 
             ))}
           </tbody>
         </table>
-      </div>
+      </Scroll>
       {open && <GroupRows group={open} columns={memberColumns} />}
     </Stage>
   );

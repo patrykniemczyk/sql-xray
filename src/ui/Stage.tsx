@@ -1,10 +1,14 @@
-import type { ReactNode } from "react";
+import { createContext, type ReactNode, useContext } from "react";
 import type { List } from "../engine/list";
 import type { Value } from "../engine/types";
 import { ValueCell } from "./cells";
+import { Scroll } from "./Scroll";
 import { usePaged } from "./usePaged";
 
 export const format = (value: number) => value.toLocaleString("pl-PL");
+
+/** The subquery whose stages these are; it keeps the names of the regions apart. */
+export const StageOwner = createContext("");
 
 interface StageProps {
   title: string;
@@ -15,8 +19,12 @@ interface StageProps {
 
 export function Stage({ title, summary, children, closed }: StageProps) {
   const [, step, name = title] = title.match(/^(\d+)\. (.*)$/) ?? [];
+  const owner = useContext(StageOwner);
   return (
-    <section className={step ? "card stage" : "card stage final"} aria-label={title}>
+    <section
+      className={step ? "card stage" : "card stage final"}
+      aria-label={owner ? `${title} (${owner})` : title}
+    >
       <details open={!closed}>
         <summary>
           <span className="step" aria-hidden="true">
@@ -42,7 +50,7 @@ export function Table({ columns, rows, marked }: TableProps) {
   return (
     <>
       {pager}
-      <div className="scroll">
+      <Scroll>
         <table>
           <thead>
             <tr>
@@ -64,7 +72,7 @@ export function Table({ columns, rows, marked }: TableProps) {
             ))}
           </tbody>
         </table>
-      </div>
+      </Scroll>
     </>
   );
 }

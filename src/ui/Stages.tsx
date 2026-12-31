@@ -5,6 +5,7 @@ import { FilterView } from "./FilterView";
 import { GroupView } from "./GroupView";
 import { JoinView } from "./JoinView";
 import { DistinctView, LimitView, OrderView, ResultView } from "./OrderViews";
+import { Scroll } from "./Scroll";
 import { format, Stage, Table } from "./Stage";
 import { Nested, SubqueryList, useRuns } from "./Subqueries";
 import { usePaged } from "./usePaged";
@@ -127,7 +128,7 @@ function SelectView({ stage, step, last }: { stage: SelectStage; step: number; l
       {runsAt ? (
         <>
           {pager}
-          <div className="scroll">
+          <Scroll>
             <table>
               <thead>
                 <tr>
@@ -151,7 +152,7 @@ function SelectView({ stage, step, last }: { stage: SelectStage; step: number; l
                 ))}
               </tbody>
             </table>
-          </div>
+          </Scroll>
           {runs.panel}
         </>
       ) : (

@@ -26,7 +26,7 @@ export function useGroupRows() {
         <button
           type="button"
           aria-expanded={expanded}
-          aria-label={group.title}
+          aria-label={`${expanded ? "ukryj" : "pokaż"}: ${group.title}`}
           onClick={() => setOpen(expanded ? null : group)}
         >
           {expanded ? "ukryj" : "pokaż"}

@@ -3,6 +3,7 @@ import type { FilterStage } from "../engine/execute";
 import { list } from "../engine/list";
 import { TruthCell, ValueCell } from "./cells";
 import { GroupRows, groupTitle, useGroupRows } from "./groupRows";
+import { Scroll } from "./Scroll";
 import { format, Stage } from "./Stage";
 import { abbreviate, SubqueryList, useRuns } from "./Subqueries";
 import { usePaged } from "./usePaged";
@@ -105,7 +106,7 @@ export function FilterView({ stage, step, by = [] }: Props) {
         </label>
       )}
       {pager}
-      <div className="scroll">
+      <Scroll>
         <table className={filter === "all" && !tableOrder ? "passed-first" : undefined}>
           <thead>
             <tr>
@@ -158,7 +159,7 @@ export function FilterView({ stage, step, by = [] }: Props) {
             ))}
           </tbody>
         </table>
-      </div>
+      </Scroll>
       {open && memberColumns && <GroupRows group={open} columns={memberColumns} />}
       {runs.panel}
     </Stage>

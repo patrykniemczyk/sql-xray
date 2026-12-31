@@ -31,13 +31,15 @@ test("warns about NOT IN with NULL and shows the list once", async ({ page }) =>
   const where = page.getByRole("region", { name: "2. WHERE" });
   await expect(where.locator(".subqueries")).toContainText("NULL)");
   await where.getByRole("button", { name: "Prześwietl podzapytanie" }).click();
-  await expect(where.getByRole("region", { name: "Etapy: podzapytanie" })).toBeVisible();
+  await expect(
+    where.getByRole("region", { name: "Etapy: podzapytanie", exact: true }),
+  ).toBeVisible();
 });
 
 test("opens the subquery that makes a table", async ({ page }) => {
   await pickExample(page, "Tabela z podzapytania");
 
   await page.getByRole("button", { name: "Prześwietl podzapytanie t" }).click();
-  const opened = page.getByRole("region", { name: "Etapy: t" });
+  const opened = page.getByRole("region", { name: "Etapy: t", exact: true });
   await expect(opened.getByRole("region", { name: "2. GROUP BY" })).toBeVisible();
 });

@@ -1,6 +1,7 @@
 import type { DistinctStage, LimitStage, OrderStage, QueryResult } from "../engine/execute";
 import { ValueCell } from "./cells";
 import { GroupRows, useGroupRows } from "./groupRows";
+import { Scroll } from "./Scroll";
 import { format, Stage, Table } from "./Stage";
 import { usePaged } from "./usePaged";
 
@@ -19,7 +20,7 @@ export function DistinctView({ stage, step }: { stage: DistinctStage; step: numb
         znaków nie ma znaczenia, więc „Kraków” i „krakow” to to samo.
       </p>
       {pager}
-      <div className="scroll">
+      <Scroll>
         <table>
           <thead>
             <tr>
@@ -53,7 +54,7 @@ export function DistinctView({ stage, step }: { stage: DistinctStage; step: numb
             ))}
           </tbody>
         </table>
-      </div>
+      </Scroll>
       {open && <GroupRows group={open} columns={memberColumns} />}
     </Stage>
   );
@@ -106,7 +107,7 @@ export function LimitView({ stage, step }: { stage: LimitStage; step: number }) 
         Żółte tło oznacza remis przecięty przez LIMIT.
       </p>
       {pager}
-      <div className="scroll">
+      <Scroll>
         <table>
           <thead>
             <tr>
@@ -135,7 +136,7 @@ export function LimitView({ stage, step }: { stage: LimitStage; step: number }) 
             ))}
           </tbody>
         </table>
-      </div>
+      </Scroll>
     </Stage>
   );
 }

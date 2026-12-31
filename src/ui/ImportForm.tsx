@@ -4,6 +4,7 @@ import { decode, detectEncoding, ENCODINGS, type Encoding } from "../import/deco
 import { detectSeparator, SEPARATORS, type Separator, splitRecords } from "../import/records";
 import { buildTable, type ColumnChoice, looksLikeHeader, tableName } from "../import/table";
 import { ValueCell } from "./cells";
+import { Scroll } from "./Scroll";
 
 const TYPES: { id: ColumnType; label: string }[] = [
   { id: "int", label: "liczba całkowita" },
@@ -111,7 +112,7 @@ export function ImportForm({ fileName, bytes, existing, onAdd, onCancel }: Props
         Sprawdź nazwy, typy i polskie znaki. Wierszy: {table.rows.length}. Puste pola, NULL i \N
         stają się NULL.
       </p>
-      <div className="scroll">
+      <Scroll>
         <table>
           <thead>
             <tr>
@@ -150,7 +151,7 @@ export function ImportForm({ fileName, bytes, existing, onAdd, onCancel }: Props
             ))}
           </tbody>
         </table>
-      </div>
+      </Scroll>
 
       {errors.map((error) => (
         <p key={error} className="message error" role="alert">
