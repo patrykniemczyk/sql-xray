@@ -1,3 +1,5 @@
+import { Summary } from "./reveal";
+
 const PITFALL = "Pułapka: ";
 
 const GROUPS = [
@@ -130,9 +132,9 @@ interface Props {
 export function Examples({ current, onPick }: Props) {
   return (
     <details className="card chooser examples">
-      <summary>
+      <Summary>
         <h2 className="card-title">Przykłady</h2>
-      </summary>
+      </Summary>
       {GROUPS.map(({ topic, examples }) => (
         <div className="chip-group" key={topic}>
           <h3>{topic}</h3>

@@ -3,6 +3,7 @@ import { list, toArray } from "../engine/list";
 import type { Value } from "../engine/types";
 import type { Result, Verdict } from "../tasks/check";
 import { TASKS, type Task } from "../tasks/tasks";
+import { Summary } from "./reveal";
 import { format, Table } from "./Stage";
 
 const TOPICS = [...new Set(TASKS.map((task) => task.topic))];
@@ -16,12 +17,12 @@ interface ListProps {
 export function TaskList({ current, solved, onPick }: ListProps) {
   return (
     <details className="card chooser tasks">
-      <summary>
+      <Summary>
         <h2 className="card-title">Zadania</h2>{" "}
         <span className="note">
           rozwiązane: {solved.size} z {TASKS.length}
         </span>
-      </summary>
+      </Summary>
       {TOPICS.map((topic) => (
         <div className="chip-group" key={topic}>
           <h3>{topic}</h3>
@@ -137,7 +138,7 @@ export function VerdictView({ verdict, given, expected, revealed }: VerdictProps
       </p>
       {verdict.kind === "rows" && (
         <details>
-          <summary>Pokaż różnice</summary>
+          <Summary>Pokaż różnice</Summary>
           {verdict.missing.length > 0 && (
             <>
               <h3>Brakuje w Twoim wyniku</h3>

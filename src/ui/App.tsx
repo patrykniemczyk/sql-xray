@@ -86,18 +86,29 @@ export function App() {
   const results = useRef<HTMLDivElement>(null);
   const side = useRef<HTMLDivElement>(null);
 
-  const run = (query: string) => {
+  const show = (query: string) => {
     setSql(query);
     setExecuted(query);
-    // The side panel stays on screen, so the results may be scrolled far down.
-    const top = results.current?.getBoundingClientRect().top ?? 0;
-    if (top < 0) results.current?.scrollIntoView();
+  };
+
+  const run = (query: string) => {
+    show(query);
+    results.current?.scrollTo({ top: 0 });
+    // On a narrow screen the results are below the whole panel.
+    requestAnimationFrame(() => {
+      const top = results.current?.getBoundingClientRect().top ?? 0;
+      if (query && (top < 0 || top > window.innerHeight / 2)) results.current?.scrollIntoView();
+    });
   };
 
   const pick = (query: string) => {
     run(query);
     // Tasks and examples are at the bottom of the panel, and what they set is at its top.
     side.current?.scrollTo({ top: 0 });
+    // A task has no query yet; on a narrow screen its text is at the top of the page.
+    if (!query && (side.current?.getBoundingClientRect().top ?? 0) < 0) {
+      side.current?.scrollIntoView();
+    }
   };
 
   const openTask = (next: Task) => {
@@ -121,7 +132,7 @@ export function App() {
   const removeTable = (name: string) => {
     const others = imported.filter((table) => table.name !== name);
     setImported(others);
-    if (others.length === 0) run(FIRST_QUERY);
+    if (others.length === 0) show(FIRST_QUERY);
   };
 
   return (

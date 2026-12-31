@@ -3,6 +3,7 @@ import { describe, expect, test } from "vitest";
 import { runQuery } from "./execute";
 import { toArray } from "./list";
 import type { Limits } from "./relation";
+import type { FilterStage, JoinStage } from "./trace";
 import { type Database, SqlError, type Value } from "./types";
 
 const database: Database = [
@@ -88,7 +89,9 @@ describe("join stages", () => {
     expect(result.rows).toContainEqual(["Bąk", null]);
     expect(result.rows).toHaveLength(4);
     expect(result.joins[0]?.left.preserved).toBe(true);
-    expect(toArray(result.joins[0]!.rows).filter((row) => row.extended)).toHaveLength(1);
+    expect(toArray((result.joins[0] as JoinStage).rows).filter((row) => row.extended)).toHaveLength(
+      1,
+    );
   });
 
   test("fills NULLs for RIGHT JOIN", () => {
@@ -139,7 +142,9 @@ describe("results too large to build", () => {
     expect(result.where).toMatchObject({ total: 12, kept: 2, unknown: null, allRows: null });
     expect(result.where?.keptRows).toHaveLength(2);
     expect(result.where?.rejectedRows).toHaveLength(5);
-    expect(toArray(result.where!.rejectedRows).every((row) => row.verdict !== true)).toBe(true);
+    expect(
+      toArray((result.where as FilterStage).rejectedRows).every((row) => row.verdict !== true),
+    ).toBe(true);
   });
 
   test("work for three tables", () => {

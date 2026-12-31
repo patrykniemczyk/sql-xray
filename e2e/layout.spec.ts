@@ -38,6 +38,37 @@ test("starts with equal columns that can be resized", async ({ page }) => {
   expect(Math.abs(await difference())).toBeLessThan(2);
 });
 
+test("keeps both columns inside the window", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 700 });
+  await page.goto("/");
+
+  for (const column of [".side", ".results"]) {
+    const box = await page.locator(column).boundingBox();
+    expect((box?.y ?? 0) + (box?.height ?? 0)).toBeLessThanOrEqual(700);
+  }
+  const hidden = await page.evaluate(
+    () => document.documentElement.scrollHeight - document.documentElement.clientHeight,
+  );
+  expect(hidden).toBe(0);
+});
+
+test("scrolls to a box unfolded at the bottom", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/");
+
+  await page.locator("details.help > summary").click();
+  // The help is taller than what was left below its heading.
+  await expect(page.getByRole("heading", { name: "Czego tu nie ma" })).toBeInViewport();
+});
+
+test("shows the results after a run on a narrow screen", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 800 });
+  await page.goto("/");
+
+  await page.getByRole("button", { name: "Prześwietl", exact: true }).click();
+  await expect(page.getByTestId("pipeline")).toBeInViewport();
+});
+
 test("fits a narrow screen", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 800 });
   await page.goto("/");

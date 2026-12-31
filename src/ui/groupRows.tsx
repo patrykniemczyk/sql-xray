@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { type List, list } from "../engine/list";
 import type { Value } from "../engine/types";
+import { reveal } from "./reveal";
 import { Table } from "./Stage";
 
 export interface OpenGroup {
@@ -40,7 +41,7 @@ export function useGroupRows() {
 
 export function GroupRows({ group, columns }: { group: OpenGroup; columns: string[] }) {
   return (
-    <div className="group-rows">
+    <div className="group-rows" key={group.index} ref={reveal}>
       <h3>{group.title}</h3>
       {group.rows.length === 0 ? (
         <p className="note">Grupa nie ma wierszy.</p>

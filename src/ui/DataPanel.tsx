@@ -2,6 +2,7 @@ import { type ChangeEvent, useState } from "react";
 import { list } from "../engine/list";
 import { quoteName } from "../engine/parser";
 import type { Database, Table as DataTable } from "../engine/types";
+import { reveal } from "./reveal";
 import { format, Table } from "./Stage";
 
 interface Props {
@@ -74,7 +75,7 @@ function TableEntry({ table, onRemove }: { table: DataTable; onRemove: (() => vo
         ))}
       </ul>
       {open && (
-        <div className="preview">
+        <div className="preview" ref={reveal}>
           <Table
             columns={columns.map((column) => column.name)}
             rows={list(rows.length, (index) => rows[index] ?? [])}

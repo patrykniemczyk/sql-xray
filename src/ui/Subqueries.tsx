@@ -2,7 +2,8 @@ import { useContext, useMemo, useState } from "react";
 import type { QueryResult, SubqueryInfo, SubqueryRun } from "../engine/execute";
 import { toArray } from "../engine/list";
 import type { Value } from "../engine/types";
-import { format, StageOwner } from "./Stage";
+import { reveal } from "./reveal";
+import { format, OpensAlone, StageOwner } from "./Stage";
 import { Stages } from "./Stages";
 
 type Each = "wiersza" | "grupy";
@@ -51,14 +52,17 @@ export function Nested({
   title,
   sql,
   result,
+  asked,
 }: {
   title: string;
   sql: string;
   result: QueryResult;
+  /** Whether the user has just asked for these stages. */
+  asked?: boolean;
 }) {
   const outer = useContext(StageOwner);
   return (
-    <section className="subquery" aria-label={title}>
+    <section className="subquery" aria-label={title} ref={asked ? reveal : undefined}>
       <h3>{title}</h3>
       <pre>
         <code>{dedent(sql)}</code>
@@ -70,9 +74,9 @@ export function Nested({
   );
 }
 
-function Run({ title, run }: { title: string; run: SubqueryRun }) {
+function Run({ title, run, asked }: { title: string; run: SubqueryRun; asked: boolean }) {
   const opened = useMemo(() => run.open(), [run]);
-  return <Nested title={title} {...opened} />;
+  return <Nested title={title} {...opened} asked={asked} />;
 }
 
 interface ListProps {
@@ -99,7 +103,10 @@ export function SubqueryList({ infos, each = "wiersza" }: ListProps) {
 }
 
 function Item({ info, label, each }: { info: SubqueryInfo; label: string; each: Each }) {
-  const [open, setOpen] = useState(false);
+  // Null until the button is used.
+  const [chosen, setChosen] = useState<boolean | null>(null);
+  const alone = useContext(OpensAlone);
+  const open = chosen ?? alone;
   const { once } = info;
   return (
     <li>
@@ -114,7 +121,7 @@ function Item({ info, label, each }: { info: SubqueryInfo; label: string; each: 
             type="button"
             aria-expanded={open}
             aria-label={`Prześwietl ${label}`}
-            onClick={() => setOpen(!open)}
+            onClick={() => setChosen(!open)}
           >
             prześwietl
           </button>
@@ -126,7 +133,7 @@ function Item({ info, label, each }: { info: SubqueryInfo; label: string; each: 
           „prześwietl” w tabeli pokazuje jego etapy.
         </p>
       )}
-      {open && once && <Run title={`Etapy: ${label}`} run={once} />}
+      {open && once && <Run title={`Etapy: ${label}`} run={once} asked={chosen === true} />}
     </li>
   );
 }
@@ -177,7 +184,7 @@ export function useRuns(infos: SubqueryInfo[], each: Each = "wiersza") {
       );
     });
 
-  const panel = open && <Run key={open.id} title={open.title} run={open.run} />;
+  const panel = open && <Run key={open.id} title={open.title} run={open.run} asked />;
 
   return { headers, cells, panel, close: () => setOpen(null) };
 }

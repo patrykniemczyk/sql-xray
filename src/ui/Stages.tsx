@@ -1,4 +1,4 @@
-import { Fragment, useState } from "react";
+import { Fragment, useContext, useState } from "react";
 import type { FromStage, QueryResult, SelectStage } from "../engine/execute";
 import { ValueCell } from "./cells";
 import { FilterView } from "./FilterView";
@@ -6,7 +6,7 @@ import { GroupView } from "./GroupView";
 import { JoinView } from "./JoinView";
 import { DistinctView, LimitView, OrderView, ResultView } from "./OrderViews";
 import { Scroll } from "./Scroll";
-import { format, Stage, Table } from "./Stage";
+import { format, OpensAlone, Stage, Table } from "./Stage";
 import { Nested, SubqueryList, useRuns } from "./Subqueries";
 import { usePaged } from "./usePaged";
 
@@ -35,9 +35,13 @@ export function Stages({ result, nested }: { result: QueryResult; nested?: boole
     order && `ORDER BY: ${format(order.rows.length)}`,
     limit && `LIMIT: ${format(limit.kept)}`,
   ].filter((part) => typeof part === "string");
+  const subqueries =
+    result.with.length +
+    from.tables.filter((table) => table.derived).length +
+    [where, having, select].reduce((sum, stage) => sum + (stage?.subqueries.length ?? 0), 0);
 
   return (
-    <>
+    <OpensAlone value={!nested && subqueries === 1}>
       <p className="pipeline" data-testid={nested ? undefined : "pipeline"}>
         {pipeline.map((part, index) => (
           // biome-ignore lint/suspicious/noArrayIndexKey: steps never reorder
@@ -64,13 +68,15 @@ export function Stages({ result, nested }: { result: QueryResult; nested?: boole
       {order && <OrderView stage={order} step={orderStep} />}
       {limit && <LimitView stage={limit} step={limitStep} />}
       {reshaped && <ResultView result={result.result} />}
-    </>
+    </OpensAlone>
   );
 }
 
 /** A table defined by WITH: what it holds and, on request, how it was made. */
 function CommonTableView({ table }: { table: QueryResult["with"][number] }) {
-  const [open, setOpen] = useState(false);
+  const [chosen, setChosen] = useState<boolean | null>(null);
+  const alone = useContext(OpensAlone);
+  const open = chosen ?? alone;
   const { name, columns, sql, result } = table;
   const { rows } = result.result;
   return (
@@ -85,12 +91,14 @@ function CommonTableView({ table }: { table: QueryResult["with"][number] }) {
           type="button"
           aria-expanded={open}
           aria-label={`Prześwietl tabelę ${name}`}
-          onClick={() => setOpen(!open)}
+          onClick={() => setChosen(!open)}
         >
           prześwietl
         </button>
       </p>
-      {open && <Nested title={`Etapy: ${name}`} sql={sql} result={result} />}
+      {open && (
+        <Nested title={`Etapy: ${name}`} sql={sql} result={result} asked={chosen === true} />
+      )}
       <Table columns={columns} rows={rows} />
     </Stage>
   );
@@ -106,7 +114,9 @@ function describe({ name, alias, derived, fromWith }: FromTable) {
 
 /** A table made by a subquery can show how it was made. */
 function Derived({ name, derived }: { name: string; derived: NonNullable<FromTable["derived"]> }) {
-  const [open, setOpen] = useState(false);
+  const [chosen, setChosen] = useState<boolean | null>(null);
+  const alone = useContext(OpensAlone);
+  const open = chosen ?? alone;
   return (
     <>
       <p>
@@ -114,12 +124,12 @@ function Derived({ name, derived }: { name: string; derived: NonNullable<FromTab
           type="button"
           aria-expanded={open}
           aria-label={`Prześwietl podzapytanie ${name}`}
-          onClick={() => setOpen(!open)}
+          onClick={() => setChosen(!open)}
         >
           prześwietl podzapytanie
         </button>
       </p>
-      {open && <Nested title={`Etapy: ${name}`} {...derived} />}
+      {open && <Nested title={`Etapy: ${name}`} {...derived} asked={chosen === true} />}
     </>
   );
 }

@@ -24,8 +24,8 @@ export function JoinView({ stage, step }: { stage: JoinStage; step: number }) {
       )}
       {stage.partial ? (
         <p className="note">
-          Par jest zbyt wiele, żeby je wszystkie zbudować. Pokazuję pierwsze {format(rows.length)};
-          wyniki WHERE i SELECT są mimo to pełne.
+          Par jest zbyt wiele, żeby je wszystkie zbudować. Pokazuję pierwsze {format(rows.length)},
+          ale wyniki WHERE i SELECT są pełne.
         </p>
       ) : (
         <ul className="sides">

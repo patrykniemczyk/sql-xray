@@ -1,9 +1,10 @@
+import { Summary } from "./reveal";
 export function Help() {
   return (
     <details className="card chooser help">
-      <summary>
+      <Summary>
         <h2 className="card-title">Jak korzystać</h2>
-      </summary>
+      </Summary>
 
       <h3>Prześwietlanie zapytania</h3>
       <ol>

@@ -2,6 +2,7 @@ import { createContext, type ReactNode, useContext } from "react";
 import type { List } from "../engine/list";
 import type { Value } from "../engine/types";
 import { ValueCell } from "./cells";
+import { Summary } from "./reveal";
 import { Scroll } from "./Scroll";
 import { usePaged } from "./usePaged";
 
@@ -9,6 +10,9 @@ export const format = (value: number) => value.toLocaleString("pl-PL");
 
 /** The subquery whose stages these are; it keeps the names of the regions apart. */
 export const StageOwner = createContext("");
+
+/** Set for the only subquery of a query, whose stages are then open from the start. */
+export const OpensAlone = createContext(false);
 
 interface StageProps {
   title: string;
@@ -28,12 +32,12 @@ export function Stage({ title, summary, children, closed, mark }: StageProps) {
       aria-label={owner ? `${title} (${owner})` : title}
     >
       <details open={!closed}>
-        <summary>
+        <Summary>
           <span className="step" aria-hidden="true">
             {step ?? mark ?? "✓"}
           </span>
           <h2>{name}</h2> <span className="summary">{summary}</span>
-        </summary>
+        </Summary>
         <div className="stage-body">{children}</div>
       </details>
     </section>
