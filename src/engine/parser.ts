@@ -39,6 +39,12 @@ const COMPARISONS: Record<string, BinaryOperator> = {
   "<=>": "<=>",
 };
 
+/** Writes a table or column name the way it has to appear in a query. */
+export function quoteName(name: string): string {
+  const plain = /^[\p{L}_][\p{L}\p{N}_$]*$/u.test(name) && !RESERVED.has(name.toUpperCase());
+  return plain ? name : `\`${name.replaceAll("`", "``")}\``;
+}
+
 export function parse(sql: string): Query {
   return new Parser(tokenize(sql)).query();
 }

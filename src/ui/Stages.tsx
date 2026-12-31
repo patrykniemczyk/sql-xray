@@ -2,6 +2,7 @@ import { type ReactNode, useState } from "react";
 import type { FromStage, QueryResult, SelectStage, WhereStage } from "../engine/execute";
 import type { Value } from "../engine/types";
 import { TruthCell, ValueCell } from "./cells";
+import { usePaged } from "./usePaged";
 
 export function Stages({ result }: { result: QueryResult }) {
   const { from, where, select } = result;
@@ -38,30 +39,34 @@ interface StageProps {
 }
 
 function Table({ columns, rows }: { columns: string[]; rows: Value[][] }) {
+  const { visible, first, pager } = usePaged(rows);
   return (
-    <div className="scroll">
-      <table>
-        <thead>
-          <tr>
-            {columns.map((column, index) => (
-              // biome-ignore lint/suspicious/noArrayIndexKey: names may repeat, order is fixed
-              <th key={index}>{column}</th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((row, rowIndex) => (
-            // biome-ignore lint/suspicious/noArrayIndexKey: rows never reorder
-            <tr key={rowIndex}>
-              {row.map((value, index) => (
-                // biome-ignore lint/suspicious/noArrayIndexKey: columns never reorder
-                <ValueCell key={index} value={value} />
+    <>
+      {pager}
+      <div className="scroll">
+        <table>
+          <thead>
+            <tr>
+              {columns.map((column, index) => (
+                // biome-ignore lint/suspicious/noArrayIndexKey: names may repeat, order is fixed
+                <th key={index}>{column}</th>
               ))}
             </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+          </thead>
+          <tbody>
+            {visible.map((row, rowIndex) => (
+              // biome-ignore lint/suspicious/noArrayIndexKey: rows never reorder
+              <tr key={first + rowIndex}>
+                {row.map((value, index) => (
+                  // biome-ignore lint/suspicious/noArrayIndexKey: columns never reorder
+                  <ValueCell key={index} value={value} />
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </>
   );
 }
 
@@ -87,6 +92,10 @@ function WhereView({ stage, source }: { stage: WhereStage; source: FromStage }) 
   const rejected = stage.rows.length - kept;
   // With a single atom equal to the whole condition, its column would repeat the verdict.
   const showAtoms = stage.atoms.length > 1 || stage.atoms[0] !== stage.condition;
+  const shown = stage.rows
+    .map((row, rowIndex) => ({ row, rowIndex }))
+    .filter(({ row }) => filter === "all" || (row.verdict === true) === (filter === "kept"));
+  const { visible, pager } = usePaged(shown);
 
   return (
     <Stage
@@ -120,6 +129,7 @@ function WhereView({ stage, source }: { stage: WhereStage; source: FromStage }) 
           </label>
         ))}
       </fieldset>
+      {pager}
       <div className="scroll">
         <table>
           <thead>
@@ -138,11 +148,9 @@ function WhereView({ stage, source }: { stage: WhereStage; source: FromStage }) 
             </tr>
           </thead>
           <tbody>
-            {stage.rows.map((row, rowIndex) => {
+            {visible.map(({ row, rowIndex }) => {
               const passed = row.verdict === true;
-              if (filter !== "all" && passed !== (filter === "kept")) return null;
               return (
-                // biome-ignore lint/suspicious/noArrayIndexKey: rows never reorder
                 <tr key={rowIndex} className={passed ? undefined : "rejected"}>
                   <TruthCell truth={row.verdict} />
                   {showAtoms &&

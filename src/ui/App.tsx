@@ -2,7 +2,9 @@ import type { Diagnostic } from "@codemirror/lint";
 import { useMemo, useState } from "react";
 import { sampleDatabase } from "../data/sample";
 import { type QueryResult, runQuery } from "../engine/execute";
-import { SqlError } from "../engine/types";
+import { quoteName } from "../engine/parser";
+import { type Database, SqlError, type Table } from "../engine/types";
+import { DataPanel } from "./DataPanel";
 import { SqlEditor } from "./SqlEditor";
 import { Stages } from "./Stages";
 
@@ -17,6 +19,10 @@ const EXAMPLES = [
     sql: "SELECT imie, klasa, miasto FROM uczniowie\nWHERE klasa = '4A' OR klasa = '4B' AND miasto = 'Kraków';",
   },
   {
+    label: "Funkcje i daty",
+    sql: "SELECT CONCAT(imie, ' ', nazwisko) AS uczen, YEAR(data_urodzenia) AS rocznik\nFROM uczniowie\nWHERE MONTH(data_urodzenia) <= 3;",
+  },
+  {
     label: "NULL a „różne od”",
     sql: "SELECT nazwisko, miasto FROM uczniowie\nWHERE miasto <> 'Kraków';",
   },
@@ -26,9 +32,9 @@ const FIRST_QUERY = EXAMPLES[0]?.sql ?? "";
 
 type Outcome = { sql: string } & ({ result: QueryResult } | { error: SqlError });
 
-function execute(sql: string): Outcome {
+function execute(sql: string, database: Database): Outcome {
   try {
-    return { sql, result: runQuery(sql, sampleDatabase) };
+    return { sql, result: runQuery(sql, database) };
   } catch (error) {
     if (error instanceof SqlError) return { sql, error };
     throw error;
@@ -54,14 +60,34 @@ function diagnosticsFor(outcome: Outcome): Diagnostic[] {
 
 export function App() {
   const [sql, setSql] = useState(FIRST_QUERY);
-  const [outcome, setOutcome] = useState(() => execute(FIRST_QUERY));
+  const [executed, setExecuted] = useState(FIRST_QUERY);
+  const [imported, setImported] = useState<Table[]>([]);
+  const isSample = imported.length === 0;
+  const database = isSample ? sampleDatabase : imported;
+
+  const outcome = useMemo(() => execute(executed, database), [executed, database]);
   // Positions from the last run are meaningless once the text changes.
-  const stale = sql !== outcome.sql;
+  const stale = sql !== executed;
   const diagnostics = useMemo(() => (stale ? [] : diagnosticsFor(outcome)), [outcome, stale]);
 
   const run = (query: string) => {
     setSql(query);
-    setOutcome(execute(query));
+    setExecuted(query);
+  };
+
+  const addTable = (table: Table) => {
+    const others = imported.filter(
+      (other) => other.name.toLowerCase() !== table.name.toLowerCase(),
+    );
+    setImported([...others, table]);
+    // The query on screen was about the sample data.
+    if (isSample) run(`SELECT * FROM ${quoteName(table.name)};`);
+  };
+
+  const removeTable = (name: string) => {
+    const others = imported.filter((table) => table.name !== name);
+    setImported(others);
+    if (others.length === 0) run(FIRST_QUERY);
   };
 
   return (
@@ -69,26 +95,18 @@ export function App() {
       <h1>sql-xray</h1>
       <p>Rentgen zapytań SQL do zadań maturalnych z informatyki.</p>
 
-      <details className="schema">
-        <summary>Dostępne tabele (dane przykładowe)</summary>
-        <ul>
-          {sampleDatabase.map((table) => (
-            <li key={table.name}>
-              <code>{table.name}</code>:{" "}
-              {table.columns.map((column) => `${column.name} (${column.type})`).join(", ")}
-            </li>
-          ))}
-        </ul>
-      </details>
+      <DataPanel database={database} isSample={isSample} onAdd={addTable} onRemove={removeTable} />
 
-      <fieldset className="examples">
-        <legend>Przykłady</legend>
-        {EXAMPLES.map((example) => (
-          <button type="button" key={example.label} onClick={() => run(example.sql)}>
-            {example.label}
-          </button>
-        ))}
-      </fieldset>
+      {isSample && (
+        <fieldset className="examples">
+          <legend>Przykłady</legend>
+          {EXAMPLES.map((example) => (
+            <button type="button" key={example.label} onClick={() => run(example.sql)}>
+              {example.label}
+            </button>
+          ))}
+        </fieldset>
+      )}
 
       <SqlEditor value={sql} diagnostics={diagnostics} onChange={setSql} onRun={() => run(sql)} />
       <p>
@@ -110,7 +128,7 @@ export function App() {
               <strong>Pułapka:</strong> {pitfall.message}
             </p>
           ))}
-          <Stages key={outcome.sql} result={outcome.result} />
+          <Stages key={executed} result={outcome.result} />
         </>
       )}
     </main>
