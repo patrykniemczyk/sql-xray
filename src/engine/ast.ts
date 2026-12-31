@@ -5,10 +5,14 @@ export type ComparisonOperator = "=" | "<>" | "<" | "<=" | ">" | ">=" | "<=>";
 export type ArithmeticOperator = "+" | "-" | "*" | "/" | "DIV" | "MOD";
 export type BinaryOperator = LogicalOperator | ComparisonOperator | ArithmeticOperator;
 
+export type AggregateName = "COUNT" | "SUM" | "AVG" | "MIN" | "MAX";
+
 export type Expression = { span: Span } & (
   | { kind: "literal"; value: Value }
   | { kind: "column"; table: string | null; name: string }
   | { kind: "call"; name: string; args: Expression[] }
+  /** `arg` is null for COUNT(*). */
+  | { kind: "aggregate"; name: AggregateName; arg: Expression | null; distinct: boolean }
   | { kind: "unary"; operator: "NOT" | "-"; operand: Expression }
   | { kind: "binary"; operator: BinaryOperator; left: Expression; right: Expression }
   | { kind: "isNull"; operand: Expression; negated: boolean }
@@ -46,6 +50,8 @@ export interface Query {
   items: SelectItem[];
   from: Chain[];
   where: Expression | null;
+  groupBy: Expression[];
+  having: Expression | null;
 }
 
 export function children(expression: Expression): Expression[] {
@@ -55,6 +61,8 @@ export function children(expression: Expression): Expression[] {
       return [];
     case "call":
       return expression.args;
+    case "aggregate":
+      return expression.arg ? [expression.arg] : [];
     case "unary":
     case "isNull":
       return [expression.operand];
@@ -66,5 +74,41 @@ export function children(expression: Expression): Expression[] {
       return [expression.operand, expression.low, expression.high];
     case "like":
       return [expression.operand, expression.pattern];
+  }
+}
+
+export function containsAggregate(expression: Expression): boolean {
+  return expression.kind === "aggregate" || children(expression).some(containsAggregate);
+}
+
+/** The same node with every direct child replaced. */
+export function mapChildren(
+  expression: Expression,
+  map: (child: Expression) => Expression,
+): Expression {
+  switch (expression.kind) {
+    case "literal":
+    case "column":
+      return expression;
+    case "call":
+      return { ...expression, args: expression.args.map(map) };
+    case "aggregate":
+      return { ...expression, arg: expression.arg && map(expression.arg) };
+    case "unary":
+    case "isNull":
+      return { ...expression, operand: map(expression.operand) };
+    case "binary":
+      return { ...expression, left: map(expression.left), right: map(expression.right) };
+    case "in":
+      return { ...expression, operand: map(expression.operand), list: expression.list.map(map) };
+    case "between":
+      return {
+        ...expression,
+        operand: map(expression.operand),
+        low: map(expression.low),
+        high: map(expression.high),
+      };
+    case "like":
+      return { ...expression, operand: map(expression.operand), pattern: map(expression.pattern) };
   }
 }

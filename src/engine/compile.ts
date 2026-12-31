@@ -18,6 +18,9 @@ export type ColumnResolver = (
   span: Span,
 ) => { index: number; type: StaticType };
 
+/** Supplies the value of an aggregate where groups exist. */
+export type AggregateResolver = (node: Extract<Expression, { kind: "aggregate" }>) => Compiled;
+
 export function toTruth(value: Value): Truth {
   return value === null ? null : toNumber(value) !== 0;
 }
@@ -90,8 +93,12 @@ const ARITHMETIC: Record<ArithmeticOperator, (a: number, b: number) => number | 
   MOD: (a, b) => (b === 0 ? null : a % b),
 };
 
-export function compile(expression: Expression, resolve: ColumnResolver): Compiled {
-  const sub = (child: Expression) => compile(child, resolve);
+export function compile(
+  expression: Expression,
+  resolve: ColumnResolver,
+  aggregate?: AggregateResolver,
+): Compiled {
+  const sub = (child: Expression) => compile(child, resolve, aggregate);
   const boolean = (evaluate: (row: Value[]) => Truth): Compiled => ({
     type: "number",
     evaluate: (row) => fromTruth(evaluate(row)),
@@ -109,6 +116,15 @@ export function compile(expression: Expression, resolve: ColumnResolver): Compil
     case "call": {
       const { name, args, span } = expression;
       return buildCall(name, args.map(sub), args, span);
+    }
+
+    case "aggregate": {
+      if (aggregate) return aggregate(expression);
+      throw new SqlError(
+        `Funkcji ${expression.name}() nie można użyć w tym miejscu: WHERE i ON sprawdzają ` +
+          "pojedyncze wiersze, zanim powstaną grupy. Warunek dotyczący grupy wpisz w HAVING.",
+        expression.span,
+      );
     }
 
     case "literal": {

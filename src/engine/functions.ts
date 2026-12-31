@@ -110,7 +110,7 @@ function utf8Length([value]: NotNull[]): number {
 }
 
 /** Rounds half away from zero, as MySQL does for DECIMAL. */
-function round([value = 0, digits = 0]: number[]): number {
+export function round([value = 0, digits = 0]: number[]): number {
   const factor = 10 ** Math.round(digits);
   return (Math.sign(value) * Math.round(clean(Math.abs(value) * factor))) / factor;
 }

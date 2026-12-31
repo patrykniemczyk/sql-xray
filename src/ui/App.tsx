@@ -42,6 +42,22 @@ const EXAMPLES = [
     label: "Pułapka: brak warunku",
     sql: "SELECT nazwisko, tytul\nFROM uczniowie, wypozyczenia;",
   },
+  {
+    label: "Grupowanie",
+    sql: "SELECT klasa, COUNT(*) AS uczniow, AVG(srednia) AS srednia_klasy\nFROM uczniowie\nGROUP BY klasa;",
+  },
+  {
+    label: "WHERE i HAVING",
+    sql: "SELECT klasa, COUNT(*) AS ile\nFROM uczniowie\nWHERE srednia > 3.5\nGROUP BY klasa\nHAVING COUNT(*) >= 2;",
+  },
+  {
+    label: "Pułapka: COUNT(*)",
+    sql: "SELECT imie, nazwisko, COUNT(*) AS wypozyczen\nFROM uczniowie AS u\nLEFT JOIN wypozyczenia AS w ON u.id = w.id_ucznia\nGROUP BY u.id;",
+  },
+  {
+    label: "Pułapka: grupowanie po nazwisku",
+    sql: "SELECT nazwisko, COUNT(*) AS wypozyczen\nFROM uczniowie AS u\nJOIN wypozyczenia AS w ON u.id = w.id_ucznia\nGROUP BY nazwisko;",
+  },
 ];
 
 const FIRST_QUERY = EXAMPLES[0]?.sql ?? "";

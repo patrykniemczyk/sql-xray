@@ -193,7 +193,12 @@ th {
   background: var(--unknown);
 }
 
-.rejected td:not(.truth) {
+.action button {
+  padding: 0 0.5rem;
+  font-size: 0.85rem;
+}
+
+.rejected td:not(.truth, .action) {
   color: var(--muted);
   text-decoration: line-through;
 }

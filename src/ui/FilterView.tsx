@@ -1,6 +1,7 @@
 import { useState } from "react";
-import type { WhereStage } from "../engine/execute";
+import type { FilterStage } from "../engine/execute";
 import { TruthCell, ValueCell } from "./cells";
+import { GroupRows, groupTitle, useGroupRows } from "./groupRows";
 import { format, Stage } from "./Stage";
 import { usePaged } from "./usePaged";
 
@@ -10,7 +11,15 @@ const FILTERS = [
   { id: "rejected", label: "odrzucone" },
 ] as const;
 
-export function WhereView({ stage, step }: { stage: WhereStage; step: number }) {
+interface Props {
+  stage: FilterStage;
+  step: number;
+  /** The GROUP BY expressions, which name the judged groups. */
+  by?: string[];
+}
+
+/** Rows judged by WHERE, or groups (rows without grouping) judged by HAVING. */
+export function FilterView({ stage, step, by = [] }: Props) {
   const { allRows, keptRows, rejectedRows, kept, total, unknown } = stage;
   const [filter, setFilter] = useState<(typeof FILTERS)[number]["id"]>(allRows ? "all" : "kept");
   const rejected = total - kept;
@@ -18,11 +27,14 @@ export function WhereView({ stage, step }: { stage: WhereStage; step: number }) 
   const showAtoms = stage.atoms.length > 1 || stage.atoms[0] !== stage.condition;
   const rows = { all: allRows ?? keptRows, kept: keptRows, rejected: rejectedRows }[filter];
   const { visible, first, pager } = usePaged(rows);
+  const { open, close, button } = useGroupRows();
+  const { memberColumns } = stage;
+  const clause = stage.kind === "where" ? "WHERE" : "HAVING";
   const unknownText = unknown === null ? "" : ` (w tym UNKNOWN: ${format(unknown)})`;
 
   return (
     <Stage
-      title={`${step}. WHERE`}
+      title={`${step}. ${clause}`}
       summary={`przepuszczone: ${format(kept)}, odrzucone: ${format(rejected)}${unknownText}`}
     >
       <p>
@@ -35,8 +47,12 @@ export function WhereView({ stage, step }: { stage: WhereStage; step: number }) 
         </p>
       )}
       <p className="note">
-        WHERE przepuszcza tylko wiersze z wynikiem TRUE. FALSE i UNKNOWN (porównanie z NULL) są
-        odrzucane.
+        {stage.kind === "where"
+          ? "WHERE sprawdza pojedyncze wiersze, przed grupowaniem."
+          : memberColumns
+            ? "HAVING sprawdza całe grupy, po GROUP BY."
+            : "Bez GROUP BY i funkcji agregujących HAVING sprawdza pojedyncze wiersze."}{" "}
+        Przechodzi tylko wynik TRUE. FALSE i UNKNOWN (porównanie z NULL) są odrzucane.
       </p>
       {!allRows && (
         <p className="note">
@@ -45,14 +61,17 @@ export function WhereView({ stage, step }: { stage: WhereStage; step: number }) 
         </p>
       )}
       <fieldset>
-        <legend>Pokaż wiersze</legend>
+        <legend>{memberColumns ? "Pokaż grupy" : "Pokaż wiersze"}</legend>
         {FILTERS.filter((option) => allRows || option.id !== "all").map((option) => (
           <label key={option.id}>
             <input
               type="radio"
-              name="where-filter"
+              name={`${stage.kind}-filter`}
               checked={filter === option.id}
-              onChange={() => setFilter(option.id)}
+              onChange={() => {
+                setFilter(option.id);
+                close();
+              }}
             />
             {option.label}
           </label>
@@ -63,7 +82,8 @@ export function WhereView({ stage, step }: { stage: WhereStage; step: number }) 
         <table>
           <thead>
             <tr>
-              <th>wynik WHERE</th>
+              {memberColumns && <th>wiersze</th>}
+              <th>wynik {clause}</th>
               {showAtoms &&
                 stage.atoms.map((atom, index) => (
                   // biome-ignore lint/suspicious/noArrayIndexKey: atoms may repeat
@@ -81,6 +101,12 @@ export function WhereView({ stage, step }: { stage: WhereStage; step: number }) 
             {visible.map((row, rowIndex) => (
               // biome-ignore lint/suspicious/noArrayIndexKey: rows never reorder
               <tr key={first + rowIndex} className={row.verdict === true ? undefined : "rejected"}>
+                {row.members &&
+                  button({
+                    index: first + rowIndex,
+                    title: groupTitle(by, row.values),
+                    rows: row.members,
+                  })}
                 <TruthCell truth={row.verdict} />
                 {showAtoms &&
                   row.atoms.map((truth, index) => (
@@ -96,6 +122,7 @@ export function WhereView({ stage, step }: { stage: WhereStage; step: number }) 
           </tbody>
         </table>
       </div>
+      {open && memberColumns && <GroupRows group={open} columns={memberColumns} />}
     </Stage>
   );
 }

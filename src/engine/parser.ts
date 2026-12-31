@@ -1,4 +1,13 @@
-import type { BinaryOperator, Chain, Expression, Join, Query, SelectItem, TableRef } from "./ast";
+import type {
+  AggregateName,
+  BinaryOperator,
+  Chain,
+  Expression,
+  Join,
+  Query,
+  SelectItem,
+  TableRef,
+} from "./ast";
 import { type Token, tokenize } from "./lexer";
 import { type Span, SqlError } from "./types";
 
@@ -13,15 +22,19 @@ const RESERVED = new Set(
 const NOT_YET: Record<string, string> = {
   NATURAL: "NATURAL JOIN nie jest obsługiwane. Zapisz warunek: JOIN ... ON.",
   USING: "USING nie jest obsługiwane. Zapisz warunek po ON.",
-  GROUP: "GROUP BY pojawi się w etapie 4.",
-  HAVING: "HAVING pojawi się w etapie 4.",
   DISTINCT: "DISTINCT pojawi się w etapie 5.",
   ORDER: "ORDER BY pojawi się w etapie 5.",
   LIMIT: "LIMIT pojawi się w etapie 5.",
   UNION: "UNION nie jest obsługiwane.",
 };
 
-const AGGREGATES = new Set(["COUNT", "SUM", "AVG", "MIN", "MAX", "GROUP_CONCAT"]);
+const AGGREGATES: ReadonlySet<string> = new Set<AggregateName>([
+  "COUNT",
+  "SUM",
+  "AVG",
+  "MIN",
+  "MAX",
+]);
 
 const COMPARISONS: Record<string, BinaryOperator> = {
   "=": "=",
@@ -130,14 +143,25 @@ class Parser {
 
     const where = this.accept("WHERE") ? this.expression() : null;
 
+    const groupBy: Expression[] = [];
+    if (this.accept("GROUP")) {
+      this.expect("BY");
+      do groupBy.push(this.expression());
+      while (this.accept(","));
+    }
+    const having = this.accept("HAVING") ? this.expression() : null;
+
     this.accept(";");
     if (this.current.kind !== "end") {
       if (this.is(",") && this.tokens[this.index - 1]?.kind === "number") {
         throw new SqlError("W SQL część dziesiętną oddziela kropka, nie przecinek.", this.current);
       }
+      if (this.is("WHERE")) {
+        throw new SqlError("WHERE musi stać przed GROUP BY i HAVING.", this.current);
+      }
       this.fail("Oczekiwano końca zapytania");
     }
-    return { items, from, where };
+    return { items, from, where, groupBy, having };
   }
 
   private tableRef(): TableRef {
@@ -325,10 +349,11 @@ class Parser {
   private call(): Expression {
     const token = this.advance();
     const name = token.text.toUpperCase();
-    if (AGGREGATES.has(name)) {
-      throw new SqlError(`Funkcje agregujące, np. ${name}(), pojawią się w etapie 4.`, token);
+    if (name === "GROUP_CONCAT") {
+      throw new SqlError("GROUP_CONCAT() nie jest obsługiwane.", token);
     }
     this.expect("(");
+    if (AGGREGATES.has(name)) return this.aggregate(name as AggregateName, token.start);
     const args: Expression[] = [];
     if (!this.is(")")) {
       do args.push(this.expression());
@@ -343,6 +368,21 @@ class Parser {
       throw new SqlError("Funkcja MOD() przyjmuje dwa argumenty.", span);
     }
     return { kind: "binary", operator: "MOD", left, right, span };
+  }
+
+  /** The rest of an aggregate call, after the opening parenthesis. */
+  private aggregate(name: AggregateName, start: number): Expression {
+    let arg: Expression | null = null;
+    let distinct = false;
+    if (!(name === "COUNT" && this.accept("*"))) {
+      distinct = this.accept("DISTINCT");
+      arg = this.expression();
+      if (this.is(",")) {
+        throw new SqlError(`Funkcja ${name}() przyjmuje tu jeden argument.`, this.current);
+      }
+    }
+    this.expect(")");
+    return { kind: "aggregate", name, arg, distinct, span: this.spanFrom(start) };
   }
 
   private primary(): Expression {

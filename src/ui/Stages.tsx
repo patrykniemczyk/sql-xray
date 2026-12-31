@@ -1,11 +1,16 @@
 import type { FromStage, QueryResult, SelectStage } from "../engine/execute";
+import { FilterView } from "./FilterView";
+import { GroupView } from "./GroupView";
 import { JoinView } from "./JoinView";
 import { format, Stage, Table } from "./Stage";
-import { WhereView } from "./WhereView";
 
 export function Stages({ result }: { result: QueryResult }) {
-  const { from, joins, where, select } = result;
-  const afterJoins = 2 + joins.length;
+  const { from, joins, where, group, having, select } = result;
+  // Stages are numbered in the order in which the query is carried out.
+  const whereStep = 2 + joins.length;
+  const groupStep = whereStep + (where ? 1 : 0);
+  const havingStep = groupStep + (group ? 1 : 0);
+  const selectStep = havingStep + (having ? 1 : 0);
   return (
     <>
       <p className="pipeline" data-testid="pipeline">
@@ -15,6 +20,8 @@ export function Stages({ result }: { result: QueryResult }) {
           <span key={index}>JOIN: {format(join.total)} → </span>
         ))}
         {where && <>WHERE: {format(where.kept)} → </>}
+        {group && <>GROUP BY: {format(group.groups.length)} → </>}
+        {having && <>HAVING: {format(having.kept)} → </>}
         SELECT: {format(select.rows.length)}
       </p>
       <FromView stage={from} />
@@ -22,8 +29,10 @@ export function Stages({ result }: { result: QueryResult }) {
         // biome-ignore lint/suspicious/noArrayIndexKey: steps never reorder
         <JoinView key={index} stage={join} step={2 + index} />
       ))}
-      {where && <WhereView stage={where} step={afterJoins} />}
-      <SelectView stage={select} step={where ? afterJoins + 1 : afterJoins} />
+      {where && <FilterView stage={where} step={whereStep} />}
+      {group && <GroupView stage={group} step={groupStep} />}
+      {having && <FilterView stage={having} step={havingStep} by={group?.by ?? []} />}
+      <SelectView stage={select} step={selectStep} />
     </>
   );
 }

@@ -2,7 +2,15 @@ import { children, type Expression, type Query } from "./ast";
 import type { Span } from "./types";
 
 export interface Pitfall {
-  code: "null-comparison" | "length-bytes" | "missing-join-condition" | "left-join-where";
+  code:
+    | "null-comparison"
+    | "length-bytes"
+    | "missing-join-condition"
+    | "left-join-where"
+    | "having-row-condition"
+    | "ungrouped-column"
+    | "count-star-outer-join"
+    | "grouped-by-name";
   message: string;
   span: Span;
 }
@@ -48,5 +56,7 @@ export function findPitfalls(query: Query): Pitfall[] {
     for (const step of chain.joins) if (step.on) visit(step.on);
   }
   if (query.where) visit(query.where);
+  query.groupBy.forEach(visit);
+  if (query.having) visit(query.having);
   return found;
 }

@@ -179,7 +179,6 @@ describe("errors", () => {
     ["SELECT * FROM uczniowie ORDER BY id", "etapie 5"],
     ["SELECT * FROM uczniowie JOIN oceny", "Nie ma tabeli"],
     ["SELECT * FROM uczniowie WHERE id IN (SELECT id FROM uczniowie)", "etapie 6"],
-    ["SELECT COUNT(*) FROM uczniowie", "etapie 4"],
     ["SELECT FOO(id) FROM uczniowie", "Nieznana funkcja"],
     ["SELECT LEFT(imie) FROM uczniowie", "liczbę argumentów"],
     ["SELECT YEAR(id) FROM uczniowie", "oczekuje daty"],

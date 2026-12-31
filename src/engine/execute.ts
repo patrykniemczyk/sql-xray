@@ -1,10 +1,12 @@
 import type { Chain, Expression, Join, Query } from "./ast";
 import { textKey } from "./collation";
-import { type ColumnResolver, type Compiled, compile, type StaticType, toTruth } from "./compile";
+import { type ColumnResolver, type Compiled, compile, toTruth } from "./compile";
+import { atomsOf, describeCondition } from "./condition";
+import { runSelect } from "./group";
 import { conjunctsOf, findJoinPitfalls } from "./join-pitfalls";
-import { type List, list } from "./list";
+import { list } from "./list";
 import { parse, quoteName } from "./parser";
-import { findPitfalls, type Pitfall } from "./pitfalls";
+import { findPitfalls } from "./pitfalls";
 import {
   baseRelation,
   type Condition,
@@ -20,82 +22,11 @@ import {
   type Source,
   selectRows,
 } from "./relation";
-import { type Database, type Span, SqlError, type Truth, type Value } from "./types";
+import { headers, resolver, type Scope, sameName, textOf } from "./scope";
+import type { FilterRow, FilterStage, JoinSide, JoinStage, QueryResult } from "./trace";
+import { type Database, type Span, SqlError, type Value } from "./types";
 
-export interface FromStage {
-  kind: "from";
-  tables: { name: string; alias: string | null; columns: string[]; rows: List<Value[]> }[];
-}
-
-export interface JoinSide {
-  /** Names of the tables this side consists of. */
-  label: string;
-  columns: string[];
-  total: number;
-  /** Numbers of rows with no partner, one partner and several partners. */
-  none: number;
-  one: number;
-  many: number;
-  /** Whether rows without a partner stay in the result, filled with NULLs. */
-  preserved: boolean;
-  unmatched: List<Value[]>;
-  multiplied: List<{ values: Value[]; partners: number }>;
-}
-
-export interface JoinStage {
-  kind: "join";
-  title: string;
-  condition: string | null;
-  columns: string[];
-  total: number;
-  /** All result rows, or only the first ones when `partial`. */
-  rows: List<{ values: Value[]; extended: boolean }>;
-  partial: boolean;
-  left: JoinSide;
-  right: JoinSide;
-}
-
-export interface WhereRow {
-  values: Value[];
-  verdict: Truth;
-  atoms: Truth[];
-}
-
-export interface WhereStage {
-  kind: "where";
-  condition: string;
-  /** Condition with explicit parentheses, present when AND and OR are mixed. */
-  grouping: string | null;
-  /** Parts of the condition that are not joined by AND, OR, XOR or NOT. */
-  atoms: string[];
-  /** The columns used by the condition come first. */
-  columns: string[];
-  total: number;
-  kept: number;
-  /** Not counted when there are too many rows to check all of them. */
-  unknown: number | null;
-  /** Every row in order; `null` when there are too many rows. */
-  allRows: List<WhereRow> | null;
-  keptRows: List<WhereRow>;
-  /** All rejected rows, or only the first ones when there are too many. */
-  rejectedRows: List<WhereRow>;
-}
-
-export interface SelectStage {
-  kind: "select";
-  columns: string[];
-  rows: List<Value[]>;
-}
-
-export interface QueryResult {
-  from: FromStage;
-  joins: JoinStage[];
-  where: WhereStage | null;
-  select: SelectStage;
-  pitfalls: Pitfall[];
-}
-
-const sameName = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+export type * from "./trace";
 
 const format = (value: number) => value.toLocaleString("pl-PL");
 
@@ -126,99 +57,6 @@ function findSources(query: Query, database: Database): Source[] {
   }
   return sources;
 }
-
-/** Column names as shown in stage tables: qualified when there are several tables. */
-function headers(sources: Source[], first = 0, end = sources.length): string[] {
-  return sources
-    .slice(first, end)
-    .flatMap((source) =>
-      source.columns.map((column) =>
-        sources.length > 1 ? `${source.qualifier}.${column.name}` : column.name,
-      ),
-    );
-}
-
-interface Scope {
-  sources: Source[];
-  query: Query;
-  /** Table of every resolved column reference. */
-  references: Map<Span, number>;
-}
-
-/** Resolves columns among the tables `first` to `end`. */
-function resolver(
-  { sources, query, references }: Scope,
-  clause: "SELECT" | "WHERE" | "ON",
-  first = 0,
-  end = sources.length,
-  used?: Set<number>,
-): ColumnResolver {
-  const visible = sources.slice(first, end);
-  const hasColumn = (source: Source, name: string) =>
-    source.columns.some((column) => sameName(column.name, name));
-
-  return (requested, name, span) => {
-    let candidates = visible;
-    if (requested !== null) {
-      candidates = visible.filter((source) => sameName(source.qualifier, requested));
-      if (candidates.length === 0) {
-        if (sources.some((source) => sameName(source.qualifier, requested))) {
-          throw new SqlError(
-            `Tabela „${requested}” nie jest widoczna w tym warunku ON, bo dołączana jest ` +
-              "w innym miejscu FROM.",
-            span,
-          );
-        }
-        const aliased = sources.find((source) => sameName(source.name, requested));
-        const names = visible.map((source) => `„${source.qualifier}”`).join(", ");
-        throw new SqlError(
-          aliased
-            ? `Tabela „${aliased.name}” ma alias „${aliased.qualifier}” i trzeba go używać.`
-            : `Nieznana tabela lub alias „${requested}”. W tym zapytaniu użyj ${names}.`,
-          span,
-        );
-      }
-    }
-
-    const matches = candidates.filter((source) => hasColumn(source, name));
-    const source = matches[0];
-    if (matches.length > 1) {
-      const options = matches.map((match) => `${match.qualifier}.${name}`).join(" lub ");
-      throw new SqlError(`Kolumna „${name}” jest w kilku tabelach. Napisz ${options}.`, span);
-    }
-    if (source) {
-      const column = source.columns.findIndex((candidate) => sameName(candidate.name, name));
-      const declared = source.columns[column]?.type;
-      const type: StaticType =
-        declared === "int" || declared === "decimal" ? "number" : (declared ?? "null");
-      references.set(span, sources.indexOf(source));
-      used?.add(source.offset + column);
-      return { index: source.offset + column, type };
-    }
-
-    const isAlias = query.items.some(
-      (item) => item.kind === "expression" && item.alias && sameName(item.alias, name),
-    );
-    if (clause === "WHERE" && isAlias) {
-      throw new SqlError(
-        `Alias „${name}” z SELECT nie jest widoczny w WHERE, bo WHERE wykonuje się wcześniej. ` +
-          "Powtórz w WHERE całe wyrażenie.",
-        span,
-      );
-    }
-    const where =
-      candidates.length === 1
-        ? `w tabeli „${candidates[0]?.name}”`
-        : `w tabelach ${candidates.map((candidate) => `„${candidate.name}”`).join(", ")}`;
-    const available = candidates
-      .flatMap((candidate) => candidate.columns.map((column) => column.name))
-      .join(", ");
-    throw new SqlError(`Nie ma kolumny „${name}” ${where}. Dostępne kolumny: ${available}.`, span);
-  };
-}
-
-const source = (sql: string, expression: Expression) =>
-  sql.slice(expression.span.start, expression.span.end);
 
 /** A compiled condition together with the column equalities that can speed up a join. */
 function joinCondition(
@@ -392,7 +230,7 @@ function joinStep(
     stage: {
       kind: "join",
       title: step.title,
-      condition: step.on ? source(sql, step.on) : null,
+      condition: step.on ? textOf(sql, step.on) : null,
       columns: headers(sources, first, end),
       total,
       rows: list(shown.length, (index) => ({
@@ -461,46 +299,6 @@ function runJoins(
   return { result: result as Partial, stages };
 }
 
-function atomsOf(expression: Expression): Expression[] {
-  if (expression.kind === "unary" && expression.operator === "NOT") {
-    return atomsOf(expression.operand);
-  }
-  if (expression.kind === "binary" && ["AND", "OR", "XOR"].includes(expression.operator)) {
-    return [...atomsOf(expression.left), ...atomsOf(expression.right)];
-  }
-  return [expression];
-}
-
-function logicalOperators(expression: Expression): string[] {
-  if (expression.kind === "unary" && expression.operator === "NOT") {
-    return logicalOperators(expression.operand);
-  }
-  if (expression.kind !== "binary" || !["AND", "OR", "XOR"].includes(expression.operator)) {
-    return [];
-  }
-  return [
-    expression.operator,
-    ...logicalOperators(expression.left),
-    ...logicalOperators(expression.right),
-  ];
-}
-
-function parenthesize(sql: string, expression: Expression, nested = false): string {
-  if (expression.kind === "unary" && expression.operator === "NOT") {
-    return `NOT ${parenthesize(sql, expression.operand, true)}`;
-  }
-  if (expression.kind !== "binary" || !["AND", "OR", "XOR"].includes(expression.operator)) {
-    const text = source(sql, expression);
-    return text.startsWith("(") && text.endsWith(")") ? text.slice(1, -1) : text;
-  }
-  const { left, right, operator } = expression;
-  const part = (child: Expression) =>
-    // A chain of the same operator needs no inner parentheses.
-    parenthesize(sql, child, !(child.kind === "binary" && child.operator === operator));
-  const joined = `${part(left)} ${operator} ${part(right)}`;
-  return nested ? `(${joined})` : joined;
-}
-
 /** Positions of the rows of a relation that pass and do not pass a condition. */
 function judge(sources: Source[], relation: Relation, condition: Compiled) {
   const row: Value[] = [];
@@ -541,7 +339,7 @@ function filter(
   input: Partial,
   expression: Expression,
   limits: Limits,
-): { stage: WhereStage; kept: number[] } {
+): { stage: FilterStage; kept: number[] } {
   const { sources } = scope;
   const used = new Set<number>();
   const resolve = resolver(scope, "WHERE", 0, sources.length, used);
@@ -553,7 +351,7 @@ function filter(
   const order = [...used, ...names.map((_, index) => index).filter((index) => !used.has(index))];
 
   const rowsOf = (relation: Relation, positions: number[] | null) =>
-    list(positions?.length ?? relation.length, (index): WhereRow => {
+    list(positions?.length ?? relation.length, (index): FilterRow => {
       const row = load(sources, relation, positions ? (positions[index] as number) : index, []);
       return {
         values: order.map((column) => row[column] ?? null),
@@ -570,10 +368,7 @@ function filter(
     kept,
     stage: {
       kind: "where",
-      condition: source(sql, expression),
-      grouping:
-        new Set(logicalOperators(expression)).size > 1 ? parenthesize(sql, expression) : null,
-      atoms: atoms.map((atom) => source(sql, atom)),
+      ...describeCondition(sql, expression),
       columns: order.map((column) => names[column] as string),
       total: productSize(factors),
       kept: kept.length,
@@ -584,62 +379,6 @@ function filter(
         ? rowsOf(sampleRejected(sources, factors, whole, limits), null)
         : rowsOf(relation, rejected),
     },
-  };
-}
-
-function project(
-  sql: string,
-  scope: Scope,
-  relation: Relation,
-  kept: number[] | null,
-): SelectStage {
-  const { sources, query } = scope;
-  const resolve = resolver(scope, "SELECT");
-  const computed: Compiled[] = [];
-
-  const outputs = query.items.flatMap((item) => {
-    if (item.kind === "star") {
-      const tables = sources.filter(
-        (table) => item.table === null || sameName(table.qualifier, item.table),
-      );
-      // Reports an unknown qualifier.
-      if (tables.length === 0) resolve(item.table, "*", item.span);
-      return tables.flatMap((table) =>
-        table.columns.map((column, index) => ({
-          name: column.name,
-          value: (row: Value[]) => row[table.offset + index] ?? null,
-        })),
-      );
-    }
-    const { expression, alias } = item;
-    const compiled = compile(expression, resolve);
-    computed.push(compiled);
-    let name = alias;
-    if (name === null && expression.kind === "column") {
-      const table = sources[scope.references.get(expression.span) ?? -1];
-      const column = table?.columns.find((candidate) => sameName(candidate.name, expression.name));
-      name = column?.name ?? null;
-    }
-    return [{ name: name ?? source(sql, expression), value: compiled.evaluate }];
-  });
-
-  const length = kept?.length ?? relation.length;
-  const rowAt = (index: number) =>
-    load(sources, relation, kept ? (kept[index] as number) : index, []);
-  // Rows are built on demand, so evaluation errors have to be found now.
-  const row: Value[] = [];
-  for (let index = 0; index < length; index++) {
-    load(sources, relation, kept ? (kept[index] as number) : index, row);
-    for (const expression of computed) expression.evaluate(row);
-  }
-
-  return {
-    kind: "select",
-    columns: outputs.map((output) => output.name),
-    rows: list(length, (index) => {
-      const values = rowAt(index);
-      return outputs.map((output) => output.value(values));
-    }),
   };
 }
 
@@ -666,7 +405,7 @@ export function runQuery(sql: string, database: Database, limits: Limits = LIMIT
 
   const { result, stages } = runJoins(sql, scope, where, limits);
   const filtered = query.where ? filter(sql, scope, result, query.where, limits) : null;
-  const select = project(sql, scope, result.relation, filtered?.kept ?? null);
+  const selected = runSelect(sql, scope, result.relation, filtered?.kept ?? null);
 
   return {
     from: {
@@ -680,7 +419,13 @@ export function runQuery(sql: string, database: Database, limits: Limits = LIMIT
     },
     joins: stages,
     where: filtered?.stage ?? null,
-    select,
-    pitfalls: [...findPitfalls(query), ...findJoinPitfalls(sql, query, sources, scope.references)],
+    group: selected.group,
+    having: selected.having,
+    select: selected.select,
+    pitfalls: [
+      ...findPitfalls(query),
+      ...findJoinPitfalls(sql, query, sources, scope.references),
+      ...selected.pitfalls,
+    ],
   };
 }

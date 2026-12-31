@@ -89,6 +89,9 @@ function isNull(expression: Expression, nullable: Set<number>, references: Refer
       }
       if (expression.name === "IF") return expression.args.slice(1).every(sub);
       return expression.args.some(sub);
+    case "aggregate":
+      // Cannot appear in a condition about rows.
+      return false;
     case "unary":
       return sub(expression.operand);
     case "binary": {
