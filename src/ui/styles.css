@@ -694,7 +694,12 @@ h3 {
   border-left: 3px solid var(--accent);
 }
 
-.subquery h3 {
+/* What follows belongs to the query around the subquery. */
+.subquery:not(:last-child) {
+  margin-bottom: 1.25rem;
+}
+
+.subquery > h3 {
   margin: 0;
 }
 
