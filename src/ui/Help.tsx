@@ -11,6 +11,11 @@ export function Help() {
           Napisz zapytanie <code>SELECT</code> i naciśnij <kbd>Ctrl</kbd> + <kbd>Enter</kbd>.
         </li>
         <li>
+          Edytor podpowiada nazwy tabel i kolumn (także po aliasie, np. <code>u.</code>), a słowa
+          kluczowe pisze wielkimi literami. Podpowiedź przyjmuje <kbd>Enter</kbd> lub <kbd>Tab</kbd>
+          , a zamianę na wielkie litery cofa <kbd>Ctrl</kbd> + <kbd>Z</kbd>.
+        </li>
+        <li>
           Etapy są pokazane w kolejności wykonywania, a nie pisania: FROM, JOIN, WHERE, GROUP BY,
           HAVING, SELECT, DISTINCT, ORDER BY, LIMIT.
         </li>

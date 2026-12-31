@@ -13,7 +13,7 @@ import type {
 import { type Token, tokenize } from "./lexer";
 import { type Span, SqlError } from "./types";
 
-const RESERVED = new Set(
+export const RESERVED: ReadonlySet<string> = new Set(
   (
     "SELECT FROM WHERE AND OR XOR NOT IN BETWEEN LIKE IS NULL TRUE FALSE AS DISTINCT GROUP BY " +
     "HAVING ORDER LIMIT JOIN INNER LEFT RIGHT OUTER CROSS NATURAL ON USING UNION DIV MOD ASC " +

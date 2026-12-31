@@ -6,20 +6,24 @@ import { EditorView, keymap } from "@codemirror/view";
 import { classHighlighter } from "@lezer/highlight";
 import { basicSetup } from "codemirror";
 import { useEffect, useRef } from "react";
+import type { Database } from "../engine/types";
+import { sqlAssistance } from "./sqlAssistance";
 
 interface Props {
   value: string;
   diagnostics: Diagnostic[];
+  /** The tables whose names are suggested. */
+  database: Database;
   onChange(value: string): void;
   onRun(): void;
 }
 
-export function SqlEditor({ value, diagnostics, onChange, onRun }: Props) {
+export function SqlEditor({ value, diagnostics, database, onChange, onRun }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView>(null);
-  // The editor is created once, so its listeners must reach the latest callbacks.
-  const callbacks = useRef({ onChange, onRun });
-  callbacks.current = { onChange, onRun };
+  // The editor is created once, so its listeners must reach the latest props.
+  const latest = useRef({ database, onChange, onRun });
+  latest.current = { database, onChange, onRun };
   const initialValue = useRef(value);
 
   useEffect(() => {
@@ -33,7 +37,7 @@ export function SqlEditor({ value, diagnostics, onChange, onRun }: Props) {
             {
               key: "Mod-Enter",
               run: () => {
-                callbacks.current.onRun();
+                latest.current.onRun();
                 return true;
               },
             },
@@ -45,8 +49,11 @@ export function SqlEditor({ value, diagnostics, onChange, onRun }: Props) {
         EditorView.lineWrapping,
         EditorView.contentAttributes.of({ "aria-label": "Zapytanie SQL" }),
         EditorView.updateListener.of((update) => {
-          if (update.docChanged) callbacks.current.onChange(update.state.doc.toString());
+          // The view's document, as a later listener may already have changed it.
+          if (update.docChanged) latest.current.onChange(update.view.state.doc.toString());
         }),
+        // Must stay after the listener above, which it would otherwise feed an outdated text.
+        sqlAssistance(() => latest.current.database),
       ],
     });
     view.current = editor;

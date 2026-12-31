@@ -12,7 +12,8 @@ Instrukcja obsługi jest w aplikacji, w polu „Jak korzystać”.
 - złączenia, grupowanie, podzapytania (także skorelowane), remisy przy `LIMIT`,
 - import plików `.txt` i `.csv` (kodowanie, separator, nagłówek i typy kolumn są rozpoznawane
   i można je poprawić); dane nie opuszczają przeglądarki i znikają po odświeżeniu strony,
-- zadania do samodzielnego rozwiązania ze sprawdzaniem wyniku.
+- zadania do samodzielnego rozwiązania ze sprawdzaniem wyniku,
+- edytor, który podpowiada nazwy tabel i kolumn i pisze słowa kluczowe wielkimi literami.
 
 Nie obsługuje zmiany danych, `UNION`, `WITH`, funkcji okienkowych ani `ANY`/`ALL`.
 

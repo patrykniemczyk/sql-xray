@@ -292,6 +292,15 @@ input {
   border-color: var(--border);
 }
 
+.editor .cm-tooltip-autocomplete ul li[aria-selected] {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.editor .cm-completionDetail {
+  opacity: 0.75;
+}
+
 .tok-keyword {
   color: light-dark(#6d28d9, #c4a6ff);
   font-weight: 600;

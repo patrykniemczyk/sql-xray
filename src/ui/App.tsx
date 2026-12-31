@@ -149,6 +149,7 @@ export function App() {
             <SqlEditor
               value={sql}
               diagnostics={diagnostics}
+              database={database}
               onChange={setSql}
               onRun={() => run(sql)}
             />
