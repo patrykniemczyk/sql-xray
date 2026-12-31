@@ -352,6 +352,15 @@ button.chip {
   padding: 0.05rem 0.6rem;
 }
 
+.help {
+  font-size: 0.9rem;
+}
+
+.help ol {
+  margin: 0;
+  padding-left: 1.25rem;
+}
+
 button.chip-solved {
   color: var(--true-text);
 }

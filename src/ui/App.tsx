@@ -8,6 +8,7 @@ import { check } from "../tasks/check";
 import type { Task } from "../tasks/tasks";
 import { DataPanel } from "./DataPanel";
 import { Examples, FIRST_QUERY } from "./Examples";
+import { Help } from "./Help";
 import { ImportForm } from "./ImportForm";
 import { HALF, Splitter } from "./Splitter";
 import { SqlEditor } from "./SqlEditor";
@@ -184,6 +185,8 @@ export function App() {
               />
             </>
           )}
+
+          <Help />
         </div>
 
         <Splitter value={split} onChange={setSplit} />

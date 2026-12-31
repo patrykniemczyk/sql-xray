@@ -1,0 +1,46 @@
+export function Help() {
+  return (
+    <details className="card chooser help">
+      <summary>
+        <h2 className="card-title">Jak korzystać</h2>
+      </summary>
+
+      <h3>Prześwietlanie zapytania</h3>
+      <ol>
+        <li>
+          Napisz zapytanie <code>SELECT</code> i naciśnij <kbd>Ctrl</kbd> + <kbd>Enter</kbd>.
+        </li>
+        <li>
+          Etapy są pokazane w kolejności wykonywania, a nie pisania: FROM, JOIN, WHERE, GROUP BY,
+          HAVING, SELECT, DISTINCT, ORDER BY, LIMIT.
+        </li>
+        <li>
+          Odrzucone wiersze są przekreślone. Wynik UNKNOWN oznacza porównanie z NULL i też odrzuca
+          wiersz.
+        </li>
+        <li>
+          Przycisk „pokaż” otwiera wiersze grupy, a „prześwietl” etapy podzapytania. Żółte
+          ostrzeżenia opisują typowe pułapki i są podkreślone w edytorze.
+        </li>
+      </ol>
+
+      <h3>Zadanie z arkusza maturalnego</h3>
+      <ol>
+        <li>Wczytaj pliki z załączników przyciskiem w polu „Dane”.</li>
+        <li>
+          Przed dodaniem tabeli sprawdź nazwy i typy kolumn, zwłaszcza daty i liczby z przecinkiem.
+        </li>
+        <li>Obejrzyj dane przyciskiem „podgląd”, potem pisz zapytanie.</li>
+        <li>
+          Sprawdź, czy ostrzeżenia i liczby wierszy po każdym etapie są takie, jak oczekujesz.
+        </li>
+      </ol>
+
+      <h3>Czego tu nie ma</h3>
+      <p>
+        Aplikacja liczy tak jak MySQL/MariaDB (np. w XAMPP). Nie obsługuje zmiany danych (INSERT,
+        UPDATE, DELETE), UNION, WITH, funkcji okienkowych ani ANY i ALL.
+      </p>
+    </details>
+  );
+}
