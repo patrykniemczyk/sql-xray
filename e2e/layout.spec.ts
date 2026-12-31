@@ -12,6 +12,31 @@ test("keeps the query on screen while the results scroll", async ({ page }) => {
   await expect(page.getByRole("status")).toBeInViewport();
 });
 
+test("starts with equal columns that can be resized", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/");
+
+  const width = async (selector: string) =>
+    (await page.locator(selector).boundingBox())?.width ?? 0;
+  const difference = async () => (await width(".side")) - (await width(".results"));
+  expect(Math.abs(await difference())).toBeLessThan(2);
+
+  const splitter = page.getByRole("separator", { name: "Szerokość kolumn" });
+  const box = await splitter.boundingBox();
+  if (!box) throw new Error("The splitter is not visible");
+  await page.mouse.move(box.x + box.width / 2, 300);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2 - 150, 300);
+  await page.mouse.up();
+  expect(await difference()).toBeLessThan(-250);
+
+  await splitter.press("ArrowRight");
+  await expect(splitter).toHaveAttribute("aria-valuenow", "40");
+
+  await splitter.dblclick();
+  expect(Math.abs(await difference())).toBeLessThan(2);
+});
+
 test("fits a narrow screen", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 800 });
   await page.goto("/");
@@ -20,4 +45,5 @@ test("fits a narrow screen", async ({ page }) => {
     () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
   );
   expect(overflow).toBe(0);
+  await expect(page.getByRole("separator", { name: "Szerokość kolumn" })).toBeHidden();
 });

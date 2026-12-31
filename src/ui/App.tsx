@@ -1,5 +1,5 @@
 import type { Diagnostic } from "@codemirror/lint";
-import { useMemo, useRef, useState } from "react";
+import { type CSSProperties, useMemo, useRef, useState } from "react";
 import { sampleDatabase } from "../data/sample";
 import { type QueryResult, runQuery } from "../engine/execute";
 import { quoteName } from "../engine/parser";
@@ -7,6 +7,7 @@ import { type Database, SqlError, type Table } from "../engine/types";
 import { DataPanel } from "./DataPanel";
 import { Examples, FIRST_QUERY } from "./Examples";
 import { ImportForm } from "./ImportForm";
+import { HALF, Splitter } from "./Splitter";
 import { SqlEditor } from "./SqlEditor";
 import { Stages } from "./Stages";
 import { useFileQueue } from "./useFileQueue";
@@ -52,6 +53,7 @@ export function App() {
   const diagnostics = useMemo(() => (stale ? [] : diagnosticsFor(outcome)), [outcome, stale]);
 
   const files = useFileQueue();
+  const [split, setSplit] = useState(HALF);
   const results = useRef<HTMLDivElement>(null);
 
   const run = (query: string) => {
@@ -84,7 +86,7 @@ export function App() {
         <p>Rentgen zapytań SQL do zadań maturalnych z informatyki.</p>
       </header>
 
-      <main className="layout">
+      <main className="layout" style={{ "--split": split } as CSSProperties}>
         <div className="side">
           <section className="card" aria-label="Zapytanie">
             <SqlEditor
@@ -114,6 +116,8 @@ export function App() {
             onRemove={removeTable}
           />
         </div>
+
+        <Splitter value={split} onChange={setSplit} />
 
         <div className="results" ref={results}>
           {files.current && (
