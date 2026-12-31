@@ -2,15 +2,21 @@ import type { FromStage, QueryResult, SelectStage } from "../engine/execute";
 import { FilterView } from "./FilterView";
 import { GroupView } from "./GroupView";
 import { JoinView } from "./JoinView";
+import { DistinctView, LimitView, OrderView, ResultView } from "./OrderViews";
 import { format, Stage, Table } from "./Stage";
 
 export function Stages({ result }: { result: QueryResult }) {
-  const { from, joins, where, group, having, select } = result;
+  const { from, joins, where, group, having, select, distinct, order, limit } = result;
   // Stages are numbered in the order in which the query is carried out.
   const whereStep = 2 + joins.length;
   const groupStep = whereStep + (where ? 1 : 0);
   const havingStep = groupStep + (group ? 1 : 0);
   const selectStep = havingStep + (having ? 1 : 0);
+  const distinctStep = selectStep + 1;
+  const orderStep = distinctStep + (distinct ? 1 : 0);
+  const limitStep = orderStep + (order ? 1 : 0);
+  // Without these stages SELECT already shows the answer.
+  const reshaped = Boolean(distinct || order || limit);
   return (
     <>
       <p className="pipeline" data-testid="pipeline">
@@ -23,6 +29,9 @@ export function Stages({ result }: { result: QueryResult }) {
         {group && <>GROUP BY: {format(group.groups.length)} → </>}
         {having && <>HAVING: {format(having.kept)} → </>}
         SELECT: {format(select.rows.length)}
+        {distinct && <> → DISTINCT: {format(distinct.rows.length)}</>}
+        {order && <> → ORDER BY: {format(order.rows.length)}</>}
+        {limit && <> → LIMIT: {format(limit.kept)}</>}
       </p>
       <FromView stage={from} />
       {joins.map((join, index) => (
@@ -32,7 +41,11 @@ export function Stages({ result }: { result: QueryResult }) {
       {where && <FilterView stage={where} step={whereStep} />}
       {group && <GroupView stage={group} step={groupStep} />}
       {having && <FilterView stage={having} step={havingStep} by={group?.by ?? []} />}
-      <SelectView stage={select} step={selectStep} />
+      <SelectView stage={select} step={selectStep} last={!reshaped} />
+      {distinct && <DistinctView stage={distinct} step={distinctStep} />}
+      {order && <OrderView stage={order} step={orderStep} />}
+      {limit && <LimitView stage={limit} step={limitStep} />}
+      {reshaped && <ResultView result={result.result} />}
     </>
   );
 }
@@ -66,9 +79,10 @@ function FromView({ stage }: { stage: FromStage }) {
   );
 }
 
-function SelectView({ stage, step }: { stage: SelectStage; step: number }) {
+function SelectView({ stage, step, last }: { stage: SelectStage; step: number; last: boolean }) {
+  const count = `wierszy: ${format(stage.rows.length)}`;
   return (
-    <Stage title={`${step}. SELECT`} summary={`wynik, wierszy: ${format(stage.rows.length)}`}>
+    <Stage title={`${step}. SELECT`} summary={last ? `wynik, ${count}` : count}>
       <Table columns={stage.columns} rows={stage.rows} />
     </Stage>
   );

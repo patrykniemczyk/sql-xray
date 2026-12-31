@@ -176,7 +176,6 @@ describe("errors", () => {
     ["SELECT x.id FROM uczniowie", "Nieznana tabela lub alias"],
     ["SELECT srednia AS s FROM uczniowie WHERE s > 4", "nie jest widoczny w WHERE"],
     ["SELECT * FROM uczniowie WHERE srednia > 4,5", "kropka, nie przecinek"],
-    ["SELECT * FROM uczniowie ORDER BY id", "etapie 5"],
     ["SELECT * FROM uczniowie JOIN oceny", "Nie ma tabeli"],
     ["SELECT * FROM uczniowie WHERE id IN (SELECT id FROM uczniowie)", "etapie 6"],
     ["SELECT FOO(id) FROM uczniowie", "Nieznana funkcja"],

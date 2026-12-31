@@ -193,7 +193,7 @@ describe("errors", () => {
     ["SELECT SUM(dzien) FROM zakupy", "nie działa na datach"],
     ["SELECT klient FROM zakupy GROUP BY klient HAVING kwota > 1", "nie ma jej w GROUP BY"],
     ["SELECT klient FROM zakupy HAVING kwota > 1", "nie ma jej w GROUP BY"],
-    ["SELECT klient FROM zakupy GROUP BY klient WHERE kwota > 1", "przed GROUP BY"],
+    ["SELECT klient FROM zakupy GROUP BY klient WHERE kwota > 1", "WHERE stoi w złym miejscu"],
     ["SELECT COUNT(id, klient) FROM zakupy", "jeden argument"],
     ["SELECT GROUP_CONCAT(id) FROM zakupy", "nie jest obsługiwane"],
   ])("%s", (sql, message) => {

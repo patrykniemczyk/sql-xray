@@ -10,7 +10,10 @@ export interface Pitfall {
     | "having-row-condition"
     | "ungrouped-column"
     | "count-star-outer-join"
-    | "grouped-by-name";
+    | "grouped-by-name"
+    | "distinct-order"
+    | "limit-tie"
+    | "limit-without-order";
   message: string;
   span: Span;
 }
@@ -58,5 +61,6 @@ export function findPitfalls(query: Query): Pitfall[] {
   if (query.where) visit(query.where);
   query.groupBy.forEach(visit);
   if (query.having) visit(query.having);
+  for (const { expression } of query.orderBy) visit(expression);
   return found;
 }

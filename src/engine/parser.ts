@@ -4,6 +4,8 @@ import type {
   Chain,
   Expression,
   Join,
+  Limit,
+  OrderItem,
   Query,
   SelectItem,
   TableRef,
@@ -22,10 +24,15 @@ const RESERVED = new Set(
 const NOT_YET: Record<string, string> = {
   NATURAL: "NATURAL JOIN nie jest obsługiwane. Zapisz warunek: JOIN ... ON.",
   USING: "USING nie jest obsługiwane. Zapisz warunek po ON.",
-  DISTINCT: "DISTINCT pojawi się w etapie 5.",
-  ORDER: "ORDER BY pojawi się w etapie 5.",
-  LIMIT: "LIMIT pojawi się w etapie 5.",
   UNION: "UNION nie jest obsługiwane.",
+};
+
+const CLAUSES: Record<string, string> = {
+  WHERE: "WHERE",
+  GROUP: "GROUP BY",
+  HAVING: "HAVING",
+  ORDER: "ORDER BY",
+  LIMIT: "LIMIT",
 };
 
 const AGGREGATES: ReadonlySet<string> = new Set<AggregateName>([
@@ -134,6 +141,10 @@ class Parser {
     }
     this.advance();
 
+    const distinct = this.accept("DISTINCT");
+    if (this.is("TOP") && this.peek(1).kind === "number") {
+      throw new SqlError("MySQL nie ma TOP. Na końcu zapytania użyj LIMIT.", this.current);
+    }
     const items = [this.selectItem()];
     while (this.accept(",")) items.push(this.selectItem());
 
@@ -151,17 +162,58 @@ class Parser {
     }
     const having = this.accept("HAVING") ? this.expression() : null;
 
+    const orderBy: OrderItem[] = [];
+    if (this.accept("ORDER")) {
+      this.expect("BY");
+      do {
+        const expression = this.expression();
+        const descending = this.accept("DESC");
+        if (!descending) this.accept("ASC");
+        orderBy.push({ expression, descending });
+      } while (this.accept(","));
+    }
+    const limit = this.limit();
+
     this.accept(";");
     if (this.current.kind !== "end") {
       if (this.is(",") && this.tokens[this.index - 1]?.kind === "number") {
         throw new SqlError("W SQL część dziesiętną oddziela kropka, nie przecinek.", this.current);
       }
-      if (this.is("WHERE")) {
-        throw new SqlError("WHERE musi stać przed GROUP BY i HAVING.", this.current);
+      const clause =
+        this.current.kind === "word" ? CLAUSES[this.current.text.toUpperCase()] : undefined;
+      if (clause) {
+        throw new SqlError(
+          `${clause} stoi w złym miejscu. Kolejność klauzul: WHERE, GROUP BY, HAVING, ` +
+            "ORDER BY, LIMIT.",
+          this.current,
+        );
       }
       this.fail("Oczekiwano końca zapytania");
     }
-    return { items, from, where, groupBy, having };
+    return { distinct, items, from, where, groupBy, having, orderBy, limit };
+  }
+
+  private limit(): Limit | null {
+    const { start } = this.current;
+    if (!this.accept("LIMIT")) return null;
+    let offset = 0;
+    let count = this.rowNumber();
+    if (this.accept(",")) {
+      offset = count;
+      count = this.rowNumber();
+    } else if (this.accept("OFFSET")) {
+      offset = this.rowNumber();
+    }
+    return { offset, count, span: this.spanFrom(start) };
+  }
+
+  private rowNumber(): number {
+    const token = this.current;
+    if (token.kind !== "number" || !/^\d+$/.test(token.text)) {
+      this.fail("Po LIMIT oczekiwano liczby całkowitej nieujemnej");
+    }
+    this.advance();
+    return Number(token.text);
   }
 
   private tableRef(): TableRef {

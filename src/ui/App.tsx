@@ -58,6 +58,18 @@ const EXAMPLES = [
     label: "Pułapka: grupowanie po nazwisku",
     sql: "SELECT nazwisko, COUNT(*) AS wypozyczen\nFROM uczniowie AS u\nJOIN wypozyczenia AS w ON u.id = w.id_ucznia\nGROUP BY nazwisko;",
   },
+  {
+    label: "Sortowanie",
+    sql: "SELECT imie, nazwisko, klasa\nFROM uczniowie\nORDER BY klasa, srednia DESC;",
+  },
+  {
+    label: "Bez powtórzeń",
+    sql: "SELECT DISTINCT miasto\nFROM uczniowie\nORDER BY miasto;",
+  },
+  {
+    label: "Pułapka: remis i LIMIT",
+    sql: "SELECT imie, nazwisko, srednia\nFROM uczniowie\nORDER BY srednia DESC\nLIMIT 3;",
+  },
 ];
 
 const FIRST_QUERY = EXAMPLES[0]?.sql ?? "";

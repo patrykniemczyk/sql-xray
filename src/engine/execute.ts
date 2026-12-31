@@ -422,6 +422,10 @@ export function runQuery(sql: string, database: Database, limits: Limits = LIMIT
     group: selected.group,
     having: selected.having,
     select: selected.select,
+    distinct: selected.distinct,
+    order: selected.order,
+    limit: selected.limit,
+    result: selected.result,
     pitfalls: [
       ...findPitfalls(query),
       ...findJoinPitfalls(sql, query, sources, scope.references),

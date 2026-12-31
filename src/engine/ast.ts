@@ -46,12 +46,26 @@ export interface Chain {
   joins: Join[];
 }
 
+export interface OrderItem {
+  expression: Expression;
+  descending: boolean;
+}
+
+export interface Limit {
+  offset: number;
+  count: number;
+  span: Span;
+}
+
 export interface Query {
+  distinct: boolean;
   items: SelectItem[];
   from: Chain[];
   where: Expression | null;
   groupBy: Expression[];
   having: Expression | null;
+  orderBy: OrderItem[];
+  limit: Limit | null;
 }
 
 export function children(expression: Expression): Expression[] {
@@ -79,6 +93,15 @@ export function children(expression: Expression): Expression[] {
 
 export function containsAggregate(expression: Expression): boolean {
   return expression.kind === "aggregate" || children(expression).some(containsAggregate);
+}
+
+/** Replaces the names defined with AS by their expressions, except inside aggregates. */
+export function substitute(expression: Expression, aliases: Map<string, Expression>): Expression {
+  if (expression.kind === "column" && expression.table === null) {
+    return aliases.get(expression.name.toLowerCase()) ?? expression;
+  }
+  if (expression.kind === "aggregate") return expression;
+  return mapChildren(expression, (child) => substitute(child, aliases));
 }
 
 /** The same node with every direct child replaced. */

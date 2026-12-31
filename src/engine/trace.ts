@@ -80,6 +80,38 @@ export interface SelectStage {
   rows: List<Value[]>;
 }
 
+export interface DistinctStage {
+  kind: "distinct";
+  columns: string[];
+  /** Number of rows before duplicates were removed. */
+  total: number;
+  memberColumns: string[];
+  rows: List<{ values: Value[]; members: List<Value[]> }>;
+}
+
+export interface OrderStage {
+  kind: "order";
+  /** `column` is the position of the key in `columns`. */
+  keys: { column: number; descending: boolean; text: string }[];
+  /** The SELECT columns followed by the sort keys that SELECT does not show. */
+  columns: string[];
+  /** Number of SELECT columns. */
+  width: number;
+  rows: List<Value[]>;
+}
+
+export interface LimitStage {
+  kind: "limit";
+  offset: number;
+  count: number;
+  /** The same columns as in ORDER BY. */
+  columns: string[];
+  total: number;
+  kept: number;
+  /** Every row before the cut; `tied` marks a tie that the cut goes through. */
+  rows: List<{ values: Value[]; kept: boolean; tied: boolean }>;
+}
+
 export interface QueryResult {
   from: FromStage;
   joins: JoinStage[];
@@ -87,5 +119,10 @@ export interface QueryResult {
   group: GroupStage | null;
   having: FilterStage | null;
   select: SelectStage;
+  distinct: DistinctStage | null;
+  order: OrderStage | null;
+  limit: LimitStage | null;
+  /** The answer to the query, after all stages. */
+  result: { columns: string[]; rows: List<Value[]> };
   pitfalls: Pitfall[];
 }

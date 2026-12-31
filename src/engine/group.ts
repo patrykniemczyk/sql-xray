@@ -1,11 +1,11 @@
-/** Everything that happens after WHERE: GROUP BY, HAVING and SELECT. */
+/** Everything that happens after WHERE: GROUP BY, HAVING, SELECT and what follows it. */
 import { aggregate, compareValues, valueKey } from "./aggregate";
 import {
   type AggregateName,
   children,
   containsAggregate,
   type Expression,
-  mapChildren,
+  substitute,
 } from "./ast";
 import {
   type AggregateResolver,
@@ -24,16 +24,12 @@ import {
 } from "./group-pitfalls";
 import { conjunctsOf } from "./join-pitfalls";
 import { type List, list } from "./list";
+import { type Finished, finishQuery, type Output, planOrder } from "./order";
 import type { Pitfall } from "./pitfalls";
 import { load, type Relation } from "./relation";
 import { headers, resolver, type Scope, sameName, textOf } from "./scope";
 import type { FilterRow, FilterStage, GroupStage, SelectStage } from "./trace";
 import { type Span, SqlError, type Value } from "./types";
-
-interface Output {
-  name: string;
-  expression: Expression;
-}
 
 interface Slot {
   name: AggregateName;
@@ -52,11 +48,10 @@ interface Group {
   results: Value[];
 }
 
-export interface Selected {
+export interface Selected extends Finished {
   group: GroupStage | null;
   having: FilterStage | null;
   select: SelectStage;
-  pitfalls: Pitfall[];
 }
 
 /** SELECT items with `*` replaced by the columns it stands for. */
@@ -84,15 +79,6 @@ function outputsOf(sql: string, { sources, query }: Scope, resolve: ColumnResolv
     }
     return [{ name: name ?? textOf(sql, expression), expression }];
   });
-}
-
-/** Replaces the names defined with AS by their expressions, except inside aggregates. */
-function substitute(expression: Expression, aliases: Map<string, Expression>): Expression {
-  if (expression.kind === "column" && expression.table === null) {
-    return aliases.get(expression.name.toLowerCase()) ?? expression;
-  }
-  if (expression.kind === "aggregate") return expression;
-  return mapChildren(expression, (child) => substitute(child, aliases));
 }
 
 /** The largest parts of an expression that contain no aggregate. */
@@ -252,10 +238,13 @@ export function runSelect(
 
   const { having } = query;
   const condition = having && substitute(having, aliases);
+  const columnNames = sources.flatMap((source) => source.columns.map((column) => column.name));
+  const plan = planOrder(sql, query, outputs, aliases, columnNames, resolve);
   const grouped =
     query.groupBy.length > 0 ||
     outputs.some((output) => containsAggregate(output.expression)) ||
-    (condition !== null && containsAggregate(condition));
+    (condition !== null && containsAggregate(condition)) ||
+    plan.extra.some((key) => containsAggregate(key.expression));
 
   const positions = kept ?? Array.from({ length: relation.length }, (_, index) => index);
   const rowAt = (position: number) => load(sources, relation, position, []);
@@ -292,37 +281,53 @@ export function runSelect(
 
   if (!grouped) {
     const compiled = outputs.map((output) => compile(output.expression, resolve));
-    if (!having) {
-      const select = selectStage(outputs, compiled, positions.length, (index) =>
-        rowAt(positions[index] as number),
-      );
-      return { group: null, having: null, select, pitfalls };
-    }
-    const filtered = judge(
-      sql,
-      having,
-      (part) => compile(substitute(part, aliases), resolve),
-      positions.length,
-      (index) => rowAt(positions[index] as number),
-      { columns: names, row: (index) => ({ values: rowAt(positions[index] as number) }) },
-    );
-    const select = selectStage(outputs, compiled, filtered.kept.length, (index) =>
-      rowAt(positions[filtered.kept[index] as number] as number),
-    );
-    return { group: null, having: filtered.stage, select, pitfalls };
+    const extra = plan.extra.map((key) => compile(key.expression, resolve));
+    const filtered = having
+      ? judge(
+          sql,
+          having,
+          (part) => compile(substitute(part, aliases), resolve),
+          positions.length,
+          (index) => rowAt(positions[index] as number),
+          { columns: names, row: (index) => ({ values: rowAt(positions[index] as number) }) },
+        )
+      : null;
+    const passed = filtered?.kept;
+    const inputAt = (index: number) =>
+      rowAt(positions[passed ? (passed[index] as number) : index] as number);
+    const select = selectStage(outputs, compiled, passed?.length ?? positions.length, inputAt);
+    const finished = finishQuery({
+      query,
+      select,
+      plan,
+      extraAt: (index) => {
+        const row = inputAt(index);
+        return extra.map((key) => key.evaluate(row));
+      },
+      sources: { columns: names, at: inputAt },
+    });
+    return {
+      group: null,
+      having: filtered?.stage ?? null,
+      select,
+      ...finished,
+      pitfalls: [...pitfalls, ...finished.pitfalls],
+    };
   }
 
   const width = names.length;
   const { slots, compileAggregate } = collectAggregates(sql, width, resolve);
   const compileGrouped = (expression: Expression) => compile(expression, resolve, compileAggregate);
   const compiled = outputs.map((output) => compileGrouped(output.expression));
-  // Registers the aggregates used only by HAVING.
+  // Registers the aggregates used only by HAVING or ORDER BY.
   if (condition) compileGrouped(condition);
+  const extra = plan.extra.map((key) => compileGrouped(key.expression));
 
   const free = new Map<string, { span: Span; compiled: Compiled; difference?: Difference }>();
   const expressions = [
     ...outputs.map((output) => output.expression),
     ...(condition ? [condition] : []),
+    ...plan.extra.map((key) => key.expression),
   ];
   for (const part of expressions.flatMap(freeParts)) {
     const text =
@@ -414,9 +419,18 @@ export function runSelect(
   if (filtered) filtered.stage.memberColumns = memberColumns;
 
   const passed = filtered?.kept ?? [...groups.keys()];
-  const select = selectStage(outputs, compiled, passed.length, (index) =>
-    groupRow(passed[index] as number),
-  );
+  const inputAt = (index: number) => groupRow(passed[index] as number);
+  const select = selectStage(outputs, compiled, passed.length, inputAt);
+  const finished = finishQuery({
+    query,
+    select,
+    plan,
+    extraAt: (index) => {
+      const values = inputAt(index);
+      return extra.map((key) => key.evaluate(values));
+    },
+    sources: { columns: select.columns, at: (index) => select.rows.at(index) },
+  });
 
   const differences = [...free.values()].flatMap((part) => part.difference ?? []);
   const countStar = slots.find((slot) => slot.arg === null);
@@ -430,11 +444,13 @@ export function runSelect(
     },
     having: filtered?.stage ?? null,
     select,
+    ...finished,
     pitfalls: [
       ...pitfalls,
       ...ungroupedColumns(differences, by),
       ...(countStar ? countOfExtendedRows(sources, relation, positions, countStar.span) : []),
       ...groupedByName(sources, relation, groups, groupedColumns),
+      ...finished.pitfalls,
     ],
   };
 }
