@@ -243,6 +243,27 @@ describe("pitfall: ORDER BY a column that DISTINCT merges", () => {
   });
 });
 
+describe("pitfall: the NULL group wins a ranking", () => {
+  const ranking = (where: string, order: string, limit: number) =>
+    `SELECT miasto, COUNT(*) AS ile FROM uczniowie ${where} GROUP BY miasto ` +
+    `ORDER BY ${order} LIMIT ${limit}`;
+
+  test("is reported when the group reaches a cut result", () => {
+    const { pitfalls } = run(ranking("", "miasto", 1));
+
+    expect(pitfalls.map((pitfall) => pitfall.code)).toEqual(["null-group-ranked"]);
+    expect(pitfalls[0]?.message).toContain("WHERE miasto IS NOT NULL");
+  });
+
+  test.each([
+    ["the rows without a value are rejected", ranking("WHERE miasto IS NOT NULL", "miasto", 1)],
+    ["LIMIT cuts the group off", ranking("", "miasto DESC", 3)],
+    ["LIMIT cuts nothing", ranking("", "miasto", 10)],
+  ])("is not reported when %s", (_, sql) => {
+    expect(codes(sql)).toEqual([]);
+  });
+});
+
 describe("agreement with SQLite", () => {
   let state = 5;
   const next = (limit: number) => {

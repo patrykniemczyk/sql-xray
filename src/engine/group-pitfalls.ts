@@ -1,5 +1,8 @@
+import type { Expression } from "./ast";
+import { quoteName } from "./parser";
 import type { Pitfall } from "./pitfalls";
 import type { Relation, Source } from "./relation";
+import { textOf } from "./scope";
 import type { Span, Value } from "./types";
 
 const show = (value: Value) => (value === null ? "NULL" : `„${value}”`);
@@ -132,6 +135,38 @@ export function groupedByName(
         ];
       }
     }
+  }
+  return [];
+}
+
+/** A ranking that the rows without a value take part in, as one group. */
+export function nullGroupRanked(
+  sql: string,
+  ranked: { keys: Value[]; members: number[] }[],
+  keys: { expression: Expression; span: Span }[],
+): Pitfall[] {
+  for (const group of ranked) {
+    const at = group.keys.indexOf(null);
+    const key = keys[at];
+    if (!key) continue;
+    const { expression } = key;
+    const text =
+      expression.kind === "column"
+        ? [expression.table, expression.name]
+            .flatMap((part) => part ?? [])
+            .map(quoteName)
+            .join(".")
+        : textOf(sql, expression);
+    return [
+      {
+        code: "null-group-ranked",
+        message:
+          `Do wyniku trafiła grupa, w której ${text} to NULL (wierszy w grupie: ` +
+          `${group.members.length}). To wiersze bez tej wartości zebrane razem. Jeśli polecenie ` +
+          `ich nie dotyczy, odrzuć je przed grupowaniem: WHERE ${text} IS NOT NULL.`,
+        span: key.span,
+      },
+    ];
   }
   return [];
 }

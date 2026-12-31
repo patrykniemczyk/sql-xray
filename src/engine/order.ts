@@ -109,6 +109,8 @@ export interface Finished {
   order: OrderStage | null;
   limit: LimitStage | null;
   result: { columns: string[]; rows: List<Value[]> };
+  /** Indexes of the rows of SELECT that made it into the result. */
+  chosen: List<number>;
   pitfalls: Pitfall[];
 }
 
@@ -246,6 +248,7 @@ export function finishQuery(input: Finishing): Finished {
       columns: select.columns,
       rows: list(count, (index) => select.rows.at((all[first + index] as Entry).row)),
     },
+    chosen: list(count, (index) => (all[first + index] as Entry).row),
     pitfalls,
   };
 }

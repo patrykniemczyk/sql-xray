@@ -11,6 +11,7 @@ export interface Pitfall {
     | "ungrouped-column"
     | "count-star-outer-join"
     | "grouped-by-name"
+    | "null-group-ranked"
     | "distinct-order"
     | "limit-tie"
     | "limit-without-order";

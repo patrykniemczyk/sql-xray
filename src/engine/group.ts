@@ -20,6 +20,7 @@ import {
   type Difference,
   type GroupedColumn,
   groupedByName,
+  nullGroupRanked,
   ungroupedColumns,
 } from "./group-pitfalls";
 import { conjunctsOf } from "./join-pitfalls";
@@ -434,6 +435,14 @@ export function runSelect(
 
   const differences = [...free.values()].flatMap((part) => part.difference ?? []);
   const countStar = slots.find((slot) => slot.arg === null);
+  // Only a ranking: sorted groups of which LIMIT keeps some.
+  const ranked =
+    query.orderBy.length > 0 && finished.limit && finished.limit.kept < finished.limit.total
+      ? Array.from(
+          { length: finished.chosen.length },
+          (_, index) => groups[passed[finished.chosen.at(index)] as number] as Group,
+        )
+      : [];
   return {
     group: {
       kind: "group",
@@ -450,6 +459,7 @@ export function runSelect(
       ...ungroupedColumns(differences, by),
       ...(countStar ? countOfExtendedRows(sources, relation, positions, countStar.span) : []),
       ...groupedByName(sources, relation, groups, groupedColumns),
+      ...nullGroupRanked(sql, ranked, keys),
       ...finished.pitfalls,
     ],
   };
