@@ -8,6 +8,7 @@ export type BinaryOperator = LogicalOperator | ComparisonOperator | ArithmeticOp
 export type Expression = { span: Span } & (
   | { kind: "literal"; value: Value }
   | { kind: "column"; table: string | null; name: string }
+  | { kind: "call"; name: string; args: Expression[] }
   | { kind: "unary"; operator: "NOT" | "-"; operand: Expression }
   | { kind: "binary"; operator: BinaryOperator; left: Expression; right: Expression }
   | { kind: "isNull"; operand: Expression; negated: boolean }
@@ -31,6 +32,8 @@ export function children(expression: Expression): Expression[] {
     case "literal":
     case "column":
       return [];
+    case "call":
+      return expression.args;
     case "unary":
     case "isNull":
       return [expression.operand];

@@ -26,6 +26,8 @@ const NOT_YET: Record<string, string> = {
   UNION: "UNION nie jest obsługiwane.",
 };
 
+const AGGREGATES = new Set(["COUNT", "SUM", "AVG", "MIN", "MAX", "GROUP_CONCAT"]);
+
 const COMPARISONS: Record<string, BinaryOperator> = {
   "=": "=",
   "<>": "<>",
@@ -275,6 +277,29 @@ class Parser {
     }
   }
 
+  private call(): Expression {
+    const token = this.advance();
+    const name = token.text.toUpperCase();
+    if (AGGREGATES.has(name)) {
+      throw new SqlError(`Funkcje agregujące, np. ${name}(), pojawią się w etapie 4.`, token);
+    }
+    this.expect("(");
+    const args: Expression[] = [];
+    if (!this.is(")")) {
+      do args.push(this.expression());
+      while (this.accept(","));
+    }
+    this.expect(")");
+    const span = this.spanFrom(token.start);
+
+    if (name !== "MOD") return { kind: "call", name, args, span };
+    const [left, right] = args;
+    if (args.length !== 2 || !left || !right) {
+      throw new SqlError("Funkcja MOD() przyjmuje dwa argumenty.", span);
+    }
+    return { kind: "binary", operator: "MOD", left, right, span };
+  }
+
   private primary(): Expression {
     const token = this.current;
     const span = { start: token.start, end: token.end };
@@ -301,9 +326,9 @@ class Parser {
     if (this.is("EXISTS")) {
       throw new SqlError("Podzapytania pojawią się w etapie 6.", token);
     }
-    if (this.is("(", this.peek(1)) && (this.isName() || this.is("LEFT") || this.is("RIGHT"))) {
-      throw new SqlError(`Funkcje, np. ${token.text}(), nie są jeszcze obsługiwane.`, token);
-    }
+    const callable =
+      (token.kind === "word" && this.isName()) || ["LEFT", "RIGHT", "MOD"].some((w) => this.is(w));
+    if (callable && this.is("(", this.peek(1))) return this.call();
 
     const first = this.name("wartości lub nazwy kolumny");
     if (!this.accept(".")) return { kind: "column", table: null, name: first.text, span };

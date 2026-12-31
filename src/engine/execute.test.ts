@@ -107,6 +107,57 @@ describe("MySQL semantics", () => {
   });
 });
 
+describe("functions", () => {
+  test.each<[string, number | string | null]>([
+    ["YEAR(data_urodzenia)", 2007],
+    ["MONTH(data_urodzenia)", 3],
+    ["DAY(data_urodzenia)", 14],
+    ["DAYOFWEEK('2026-12-31')", 5],
+    ["WEEKDAY('2026-12-31')", 3],
+    ["DATEDIFF('2008-03-01', '2008-02-28')", 2],
+    ["YEAR('to nie data')", null],
+    ["LEFT(nazwisko, 3)", "Kow"],
+    ["RIGHT(nazwisko, 3)", "ska"],
+    ["RIGHT(nazwisko, 0)", ""],
+    ["SUBSTRING(nazwisko, 2, 3)", "owa"],
+    ["SUBSTRING(nazwisko, -3)", "ska"],
+    ["SUBSTRING(nazwisko, 0)", ""],
+    ["LENGTH('Żak')", 4],
+    ["CHAR_LENGTH('Żak')", 3],
+    ["CONCAT(imie, ' ', nazwisko)", "Anna Kowalska"],
+    ["CONCAT(imie, NULL)", null],
+    ["UPPER(miasto)", "KRAKÓW"],
+    ["REPLACE(imie, 'n', '$&')", "A$&$&a"],
+    ["ROUND(2.5)", 3],
+    ["ROUND(-2.5)", -3],
+    ["ROUND(1.005, 2)", 1.01],
+    ["FLOOR(srednia)", 4],
+    ["CEIL(srednia)", 5],
+    ["MOD(7, 3)", 1],
+    ["IF(srednia > 4, 'tak', 'nie')", "tak"],
+    ["IFNULL(NULL, imie)", "Anna"],
+    ["COALESCE(NULL, NULL, 3)", 3],
+  ])("%s", (expression, expected) => {
+    expect(value(expression)).toBe(expected);
+  });
+
+  test("work inside conditions", () => {
+    expect(ids("YEAR(data_urodzenia) = 2008 AND LEFT(nazwisko, 1) = 'z'")).toEqual([3, 11]);
+  });
+});
+
+describe("pitfall: LENGTH counts bytes", () => {
+  test("is reported for LENGTH", () => {
+    const result = run("SELECT id FROM uczniowie WHERE LENGTH(nazwisko) > 3");
+
+    expect(result.pitfalls.map((pitfall) => pitfall.code)).toEqual(["length-bytes"]);
+  });
+
+  test("is not reported for CHAR_LENGTH", () => {
+    expect(run("SELECT CHAR_LENGTH(nazwisko) FROM uczniowie").pitfalls).toEqual([]);
+  });
+});
+
 describe("errors", () => {
   test.each([
     ["SELECT * FROM klasy", "Nie ma tabeli"],
@@ -117,7 +168,11 @@ describe("errors", () => {
     ["SELECT * FROM uczniowie ORDER BY id", "etapie 5"],
     ["SELECT * FROM uczniowie JOIN oceny", "etapie 3"],
     ["SELECT * FROM uczniowie WHERE id IN (SELECT id FROM uczniowie)", "etapie 6"],
-    ["SELECT YEAR(data_urodzenia) FROM uczniowie", "Funkcje"],
+    ["SELECT COUNT(*) FROM uczniowie", "etapie 4"],
+    ["SELECT FOO(id) FROM uczniowie", "Nieznana funkcja"],
+    ["SELECT LEFT(imie) FROM uczniowie", "liczbę argumentów"],
+    ["SELECT YEAR(id) FROM uczniowie", "oczekuje daty"],
+    ["SELECT ABS(data_urodzenia) FROM uczniowie", "dostała datę"],
     ["DELETE FROM uczniowie", "od SELECT"],
     ["SELECT * FROM uczniowie WHERE imie = 'Anna", "Brakuje zamykającego"],
     ["SELECT * FROM uczniowie WHERE data_urodzenia > '2007-02-30'", "niepoprawna data"],

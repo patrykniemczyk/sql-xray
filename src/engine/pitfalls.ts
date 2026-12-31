@@ -2,7 +2,7 @@ import { children, type Expression, type Query } from "./ast";
 import type { Span } from "./types";
 
 export interface Pitfall {
-  code: "null-comparison";
+  code: "null-comparison" | "length-bytes";
   message: string;
   span: Span;
 }
@@ -28,6 +28,15 @@ export function findPitfalls(query: Query): Pitfall[] {
           span: expression.span,
         });
       }
+    }
+    if (expression.kind === "call" && expression.name === "LENGTH") {
+      found.push({
+        code: "length-bytes",
+        message:
+          "LENGTH liczy bajty, nie litery: polska litera, np. ż, zajmuje 2 bajty. " +
+          "Do liczenia znaków użyj CHAR_LENGTH.",
+        span: expression.span,
+      });
     }
     children(expression).forEach(visit);
   };

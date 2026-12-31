@@ -1,5 +1,8 @@
 import type { ArithmeticOperator, ComparisonOperator, Expression } from "./ast";
+import { clean, toNumber } from "./coerce";
 import { compareText, likeMatcher } from "./collation";
+import { normalizeDate } from "./dates";
+import { buildCall } from "./functions";
 import { type Span, SqlError, type Truth, type Value } from "./types";
 
 export type StaticType = "number" | "text" | "date" | "null";
@@ -14,13 +17,6 @@ export type ColumnResolver = (
   name: string,
   span: Span,
 ) => { index: number; type: StaticType };
-
-export function toNumber(value: number | string): number {
-  if (typeof value === "number") return value;
-  // MySQL reads the numeric prefix of a string and treats anything else as 0.
-  const prefix = /^\s*[+-]?(\d+(\.\d*)?|\.\d+)(e[+-]?\d+)?/i.exec(value);
-  return prefix ? Number(prefix[0]) : 0;
-}
 
 export function toTruth(value: Value): Truth {
   return value === null ? null : toNumber(value) !== 0;
@@ -38,14 +34,8 @@ const and = (a: Truth, b: Truth): Truth => {
 const or = (a: Truth, b: Truth): Truth => not(and(not(a), not(b)));
 
 function parseDate(text: string, span: Span): string {
-  const parts = /^\s*(\d{4})-(\d{1,2})-(\d{1,2})\s*$/.exec(text);
-  if (parts) {
-    const [year, month, day] = parts.slice(1).map(Number) as [number, number, number];
-    const date = new Date(Date.UTC(year, month - 1, day));
-    if (date.getUTCMonth() === month - 1 && date.getUTCDate() === day) {
-      return date.toISOString().slice(0, 10);
-    }
-  }
+  const date = normalizeDate(text);
+  if (date !== null) return date;
   throw new SqlError(`„${text}” to niepoprawna data. Użyj formatu 'RRRR-MM-DD'.`, span);
 }
 
@@ -91,10 +81,6 @@ const COMPARISON_RESULT: Record<Exclude<ComparisonOperator, "<=>">, (order: numb
   ">=": (order) => order >= 0,
 };
 
-/** Hides binary floating point noise, so that 0.1 + 0.2 = 0.3 holds as with DECIMAL. */
-const clean = (value: number) =>
-  Number.isInteger(value) ? value + 0 : Number(value.toPrecision(15));
-
 const ARITHMETIC: Record<ArithmeticOperator, (a: number, b: number) => number | null> = {
   "+": (a, b) => a + b,
   "-": (a, b) => a - b,
@@ -120,6 +106,11 @@ export function compile(expression: Expression, resolve: ColumnResolver): Compil
   };
 
   switch (expression.kind) {
+    case "call": {
+      const { name, args, span } = expression;
+      return buildCall(name, args.map(sub), args, span);
+    }
+
     case "literal": {
       const { value } = expression;
       const type = value === null ? "null" : typeof value === "number" ? "number" : "text";
