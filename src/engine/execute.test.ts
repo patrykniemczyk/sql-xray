@@ -1,9 +1,13 @@
 import { describe, expect, test } from "vitest";
 import { sampleDatabase } from "../data/sample";
 import { runQuery } from "./execute";
+import { toArray } from "./list";
 import { SqlError } from "./types";
 
-const run = (sql: string) => runQuery(sql, sampleDatabase);
+const run = (sql: string) => {
+  const result = runQuery(sql, sampleDatabase);
+  return { ...result, select: { ...result.select, rows: toArray(result.select.rows) } };
+};
 
 const ids = (condition: string) =>
   run(`SELECT id FROM uczniowie WHERE ${condition}`).select.rows.map((row) => row[0]);
@@ -25,18 +29,25 @@ describe("stages", () => {
   test("keeps the source rows and explains every one of them", () => {
     const result = run("SELECT nazwisko FROM uczniowie WHERE srednia > 4 AND miasto = 'Kraków'");
 
-    expect(result.from.rows).toHaveLength(12);
-    expect(result.where?.rows).toHaveLength(12);
+    expect(result.from.tables[0]?.rows).toHaveLength(12);
+    expect(result.where?.allRows).toHaveLength(12);
     expect(result.where?.atoms).toEqual(["srednia > 4", "miasto = 'Kraków'"]);
     expect(result.select.rows).toEqual([["Kowalska"], ["Żak"], ["Lis"], ["Zielińska"]]);
-    expect(result.select.sourceRows).toEqual([0, 2, 6, 10]);
+  });
+
+  test("puts the columns used by the condition first", () => {
+    const where = run("SELECT id FROM uczniowie WHERE srednia > 4 AND miasto = 'Kraków'").where;
+
+    expect(where?.columns.slice(0, 4)).toEqual(["srednia", "miasto", "id", "imie"]);
+    expect(where?.allRows?.at(0).values.slice(0, 4)).toEqual([4.75, "Kraków", 1, "Anna"]);
   });
 
   test("distinguishes FALSE from UNKNOWN", () => {
-    const rows = run("SELECT * FROM uczniowie WHERE srednia > 4").where?.rows ?? [];
+    const where = run("SELECT * FROM uczniowie WHERE srednia > 4").where;
 
-    expect(rows[1]?.verdict).toBe(false);
-    expect(rows[3]?.verdict).toBeNull();
+    expect(where?.allRows?.at(1).verdict).toBe(false);
+    expect(where?.allRows?.at(3).verdict).toBeNull();
+    expect(where).toMatchObject({ total: 12, kept: 5, unknown: 2 });
   });
 
   test("shows how AND and OR are grouped", () => {
@@ -54,7 +65,7 @@ describe("stages", () => {
 
     expect(result.where).toBeNull();
     expect(result.select.rows).toHaveLength(12);
-    expect(result.select.columns).toEqual(result.from.columns.map((column) => column.name));
+    expect(result.select.columns).toEqual(result.from.tables[0]?.columns);
   });
 
   test("names result columns", () => {
@@ -166,7 +177,7 @@ describe("errors", () => {
     ["SELECT srednia AS s FROM uczniowie WHERE s > 4", "nie jest widoczny w WHERE"],
     ["SELECT * FROM uczniowie WHERE srednia > 4,5", "kropka, nie przecinek"],
     ["SELECT * FROM uczniowie ORDER BY id", "etapie 5"],
-    ["SELECT * FROM uczniowie JOIN oceny", "etapie 3"],
+    ["SELECT * FROM uczniowie JOIN oceny", "Nie ma tabeli"],
     ["SELECT * FROM uczniowie WHERE id IN (SELECT id FROM uczniowie)", "etapie 6"],
     ["SELECT COUNT(*) FROM uczniowie", "etapie 4"],
     ["SELECT FOO(id) FROM uczniowie", "Nieznana funkcja"],

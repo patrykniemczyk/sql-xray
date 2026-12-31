@@ -27,4 +27,27 @@ export const sampleDatabase: Database = [
       [12, "Kacper", "Szymański", "4C", "2007-08-29", 3.2, "Skawina"],
     ],
   },
+  {
+    name: "wypozyczenia",
+    columns: [
+      { name: "id", type: "int" },
+      { name: "id_ucznia", type: "int" },
+      { name: "tytul", type: "text" },
+      { name: "data_wypozyczenia", type: "date" },
+      { name: "data_zwrotu", type: "date" },
+    ],
+    rows: [
+      [1, 1, "Lalka", "2024-09-10", "2024-10-02"],
+      [2, 1, "Solaris", "2024-10-02", null],
+      [3, 3, "Lalka", "2024-09-12", "2024-09-30"],
+      [4, 3, "Ferdydurke", "2024-11-05", null],
+      [5, 3, "Solaris", "2025-01-14", "2025-02-01"],
+      [6, 4, "Quo vadis", "2024-09-20", "2024-12-01"],
+      [7, 6, "Lalka", "2024-10-15", null],
+      [8, 7, "Dziady", "2024-11-22", "2024-12-10"],
+      [9, 11, "Ferdydurke", "2025-01-08", null],
+      // Borrowed by a teacher.
+      [10, null, "Pan Tadeusz", "2024-09-03", "2024-09-04"],
+    ],
+  },
 ];

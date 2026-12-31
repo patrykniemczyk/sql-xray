@@ -1,6 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { expect, test } from "vitest";
 import { runQuery } from "./execute";
+import { toArray } from "./list";
 import type { Database, Value } from "./types";
 
 // Only constructs on which SQLite and MySQL agree belong here.
@@ -75,11 +76,12 @@ test("agrees with SQLite on random conditions", () => {
 
     const truth = `SELECT id, ${where} AS v FROM t`;
     const expected = sqlite.prepare(`${truth} ORDER BY id`).all();
-    const actual = runQuery(truth, database).select.rows;
+    const actual = toArray(runQuery(truth, database).select.rows);
     expect(actual, truth).toEqual(expected.map((row) => [row.id, row.v]));
 
     const filtered = `SELECT id FROM t WHERE ${where}`;
     const kept = sqlite.prepare(`${filtered} ORDER BY id`).all();
-    expect(runQuery(filtered, database).select.rows, filtered).toEqual(kept.map((row) => [row.id]));
+    const passed = toArray(runQuery(filtered, database).select.rows);
+    expect(passed, filtered).toEqual(kept.map((row) => [row.id]));
   }
 });

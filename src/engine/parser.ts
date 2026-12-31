@@ -1,4 +1,4 @@
-import type { BinaryOperator, Expression, Query, SelectItem } from "./ast";
+import type { BinaryOperator, Chain, Expression, Join, Query, SelectItem, TableRef } from "./ast";
 import { type Token, tokenize } from "./lexer";
 import { type Span, SqlError } from "./types";
 
@@ -11,13 +11,8 @@ const RESERVED = new Set(
 );
 
 const NOT_YET: Record<string, string> = {
-  JOIN: "Złączenia (JOIN) pojawią się w etapie 3.",
-  INNER: "Złączenia (JOIN) pojawią się w etapie 3.",
-  LEFT: "Złączenia (JOIN) pojawią się w etapie 3.",
-  RIGHT: "Złączenia (JOIN) pojawią się w etapie 3.",
-  CROSS: "Złączenia (JOIN) pojawią się w etapie 3.",
-  NATURAL: "Złączenia (JOIN) pojawią się w etapie 3.",
-  ",": "Złączenia kilku tabel pojawią się w etapie 3.",
+  NATURAL: "NATURAL JOIN nie jest obsługiwane. Zapisz warunek: JOIN ... ON.",
+  USING: "USING nie jest obsługiwane. Zapisz warunek po ON.",
   GROUP: "GROUP BY pojawi się w etapie 4.",
   HAVING: "HAVING pojawi się w etapie 4.",
   DISTINCT: "DISTINCT pojawi się w etapie 5.",
@@ -110,6 +105,9 @@ class Parser {
   }
 
   private alias(): string | null {
+    if (this.is("FULL") && ["JOIN", "OUTER"].some((word) => this.is(word, this.peek(1)))) {
+      throw new SqlError("MySQL nie ma FULL JOIN. Użyj LEFT JOIN lub RIGHT JOIN.", this.current);
+    }
     if (this.accept("AS")) {
       if (this.current.kind === "string") return this.advance().text;
       return this.name("aliasu po AS").text;
@@ -127,13 +125,8 @@ class Parser {
     while (this.accept(",")) items.push(this.selectItem());
 
     this.expect("FROM");
-    const table = this.name("nazwy tabeli");
-    const alias = this.alias();
-    const from = {
-      table: table.text,
-      alias,
-      span: { start: table.start, end: this.previousEnd },
-    };
+    const from = [this.chain()];
+    while (this.accept(",")) from.push(this.chain());
 
     const where = this.accept("WHERE") ? this.expression() : null;
 
@@ -145,6 +138,52 @@ class Parser {
       this.fail("Oczekiwano końca zapytania");
     }
     return { items, from, where };
+  }
+
+  private tableRef(): TableRef {
+    if (this.is("(")) {
+      this.advance();
+      this.rejectSubquery();
+      throw new SqlError(
+        "Nawiasy w FROM nie są obsługiwane.",
+        this.tokens[this.index - 1] as Token,
+      );
+    }
+    const table = this.name("nazwy tabeli");
+    const alias = this.alias();
+    return { table: table.text, alias, span: { start: table.start, end: this.previousEnd } };
+  }
+
+  private chain(): Chain {
+    const first = this.tableRef();
+    const joins: Join[] = [];
+    for (let join = this.join(); join; join = this.join()) joins.push(join);
+    return { first, joins };
+  }
+
+  private join(): Join | null {
+    const { start } = this.current;
+    let type: Join["type"] = "inner";
+    let keyword = "JOIN";
+    if (this.accept("LEFT") || this.accept("RIGHT")) {
+      type = this.tokens[this.index - 1]?.text.toUpperCase() === "LEFT" ? "left" : "right";
+      keyword = `${type.toUpperCase()} JOIN`;
+      this.accept("OUTER");
+      this.expect("JOIN");
+    } else if (this.accept("INNER") || this.accept("CROSS")) {
+      keyword = `${this.tokens[this.index - 1]?.text.toUpperCase()} JOIN`;
+      this.expect("JOIN");
+    } else if (!this.accept("JOIN")) {
+      return null;
+    }
+
+    const table = this.tableRef();
+    const on = this.accept("ON") ? this.expression() : null;
+    if (!on && type !== "inner") {
+      if (this.is("USING")) this.fail("Oczekiwano „ON”");
+      throw new SqlError(`${keyword} wymaga warunku po ON.`, this.spanFrom(start));
+    }
+    return { type, keyword, table, on, span: this.spanFrom(start) };
   }
 
   private selectItem(): SelectItem {

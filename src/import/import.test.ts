@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { runQuery } from "../engine/execute";
+import { toArray } from "../engine/list";
 import { decode, detectEncoding } from "./decode";
 import { detectSeparator, splitRecords } from "./records";
 import { buildTable, looksLikeHeader, tableName } from "./table";
@@ -165,6 +166,6 @@ describe("tables", () => {
     const { table } = load(utf8("Id_ucznia\tOcena\n1\t4,5\n2\t3\n"), tableName("oceny.txt"));
     const result = runQuery("SELECT id_ucznia FROM Oceny WHERE ocena > 4", [table]);
 
-    expect(result.select.rows).toEqual([[1]]);
+    expect(toArray(result.select.rows)).toEqual([[1]]);
   });
 });

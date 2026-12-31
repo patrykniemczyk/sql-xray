@@ -26,6 +26,22 @@ const EXAMPLES = [
     label: "NULL a „różne od”",
     sql: "SELECT nazwisko, miasto FROM uczniowie\nWHERE miasto <> 'Kraków';",
   },
+  {
+    label: "Złączenie tabel",
+    sql: "SELECT imie, nazwisko, tytul\nFROM uczniowie\nJOIN wypozyczenia ON uczniowie.id = wypozyczenia.id_ucznia;",
+  },
+  {
+    label: "Kto nic nie wypożyczył",
+    sql: "SELECT imie, nazwisko\nFROM uczniowie AS u\nLEFT JOIN wypozyczenia AS w ON u.id = w.id_ucznia\nWHERE w.id IS NULL;",
+  },
+  {
+    label: "Pułapka: LEFT JOIN i WHERE",
+    sql: "SELECT imie, nazwisko, tytul\nFROM uczniowie AS u\nLEFT JOIN wypozyczenia AS w ON u.id = w.id_ucznia\nWHERE tytul = 'Lalka';",
+  },
+  {
+    label: "Pułapka: brak warunku",
+    sql: "SELECT nazwisko, tytul\nFROM uczniowie, wypozyczenia;",
+  },
 ];
 
 const FIRST_QUERY = EXAMPLES[0]?.sql ?? "";
@@ -123,8 +139,9 @@ export function App() {
         </p>
       ) : (
         <>
-          {outcome.result.pitfalls.map((pitfall) => (
-            <p key={pitfall.span.start} className="message warning" role="status">
+          {outcome.result.pitfalls.map((pitfall, index) => (
+            // biome-ignore lint/suspicious/noArrayIndexKey: the list is replaced as a whole
+            <p key={index} className="message warning" role="status">
               <strong>Pułapka:</strong> {pitfall.message}
             </p>
           ))}

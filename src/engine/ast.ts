@@ -21,9 +21,30 @@ export type SelectItem =
   | { kind: "star"; table: string | null; span: Span }
   | { kind: "expression"; expression: Expression; alias: string | null };
 
+export interface TableRef {
+  table: string;
+  alias: string | null;
+  span: Span;
+}
+
+export interface Join {
+  type: "inner" | "left" | "right";
+  /** The words used in the query, e.g. "CROSS JOIN". */
+  keyword: string;
+  table: TableRef;
+  on: Expression | null;
+  span: Span;
+}
+
+/** Tables joined with JOIN; chains separated by commas are combined afterwards. */
+export interface Chain {
+  first: TableRef;
+  joins: Join[];
+}
+
 export interface Query {
   items: SelectItem[];
-  from: { table: string; alias: string | null; span: Span };
+  from: Chain[];
   where: Expression | null;
 }
 
