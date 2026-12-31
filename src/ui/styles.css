@@ -318,19 +318,19 @@ input {
 
 /* Examples */
 
-.examples {
+.chooser {
   padding-block: 0.6rem;
 }
 
-.examples .card-title {
+.chooser .card-title {
   display: inline;
 }
 
-.example-group {
+.chip-group {
   margin-top: 0.5rem;
 }
 
-.example-group h3 {
+.chip-group h3 {
   margin: 0 0 0.2rem;
   font-size: 0.75rem;
   font-weight: 600;
@@ -350,6 +350,38 @@ button.chip {
   border-color: transparent;
   border-radius: 99rem;
   padding: 0.05rem 0.6rem;
+}
+
+button.chip-solved {
+  color: var(--true-text);
+}
+
+.task {
+  border-color: var(--accent);
+}
+
+.task p {
+  margin: 0.4rem 0;
+}
+
+.task pre {
+  margin: 0;
+  padding: 0.4rem 0.75rem;
+  border-radius: 0.5rem;
+  background: var(--surface-2);
+  white-space: pre-wrap;
+}
+
+.task pre code {
+  padding: 0;
+  background: none;
+}
+
+.task-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.6rem;
 }
 
 button.chip-pitfall {
@@ -505,6 +537,19 @@ button.chip[aria-current="true"] {
 
 .warning strong {
   color: var(--unknown-text);
+}
+
+.success {
+  background: var(--true);
+  border-color: var(--true-text);
+}
+
+.message > p {
+  margin: 0;
+}
+
+.message details {
+  margin-top: 0.4rem;
 }
 
 .pipeline {

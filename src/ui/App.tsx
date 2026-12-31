@@ -1,15 +1,18 @@
 import type { Diagnostic } from "@codemirror/lint";
-import { type CSSProperties, useMemo, useRef, useState } from "react";
+import { type CSSProperties, useEffect, useMemo, useRef, useState } from "react";
 import { sampleDatabase } from "../data/sample";
 import { type QueryResult, runQuery } from "../engine/execute";
 import { quoteName } from "../engine/parser";
 import { type Database, SqlError, type Table } from "../engine/types";
+import { check } from "../tasks/check";
+import type { Task } from "../tasks/tasks";
 import { DataPanel } from "./DataPanel";
 import { Examples, FIRST_QUERY } from "./Examples";
 import { ImportForm } from "./ImportForm";
 import { HALF, Splitter } from "./Splitter";
 import { SqlEditor } from "./SqlEditor";
 import { Stages } from "./Stages";
+import { TaskCard, TaskList, VerdictView } from "./Tasks";
 import { useFileQueue } from "./useFileQueue";
 
 type Outcome = { sql: string } & ({ result: QueryResult } | { error: SqlError });
@@ -47,10 +50,35 @@ export function App() {
   const isSample = imported.length === 0;
   const database = isSample ? sampleDatabase : imported;
 
-  const outcome = useMemo(() => execute(executed, database), [executed, database]);
+  // Nothing has been run right after a task is opened.
+  const outcome = useMemo(
+    () => (executed.trim() ? execute(executed, database) : null),
+    [executed, database],
+  );
   // Positions from the last run are meaningless once the text changes.
   const stale = sql !== executed;
-  const diagnostics = useMemo(() => (stale ? [] : diagnosticsFor(outcome)), [outcome, stale]);
+  const diagnostics = useMemo(
+    () => (stale || !outcome ? [] : diagnosticsFor(outcome)),
+    [outcome, stale],
+  );
+
+  const [task, setTask] = useState<Task | null>(null);
+  const [revealed, setRevealed] = useState(false);
+  const [solved, setSolved] = useState<ReadonlySet<string>>(new Set());
+  const expected = useMemo(
+    () => (task ? runQuery(task.solution, sampleDatabase).result : null),
+    [task],
+  );
+  const given = outcome && "result" in outcome ? outcome.result.result : null;
+  const verdict = useMemo(
+    () => (given && expected ? check(given, expected, task?.ordered ?? false) : null),
+    [given, expected, task],
+  );
+  useEffect(() => {
+    if (task && verdict?.kind === "correct" && !revealed) {
+      setSolved((ids) => (ids.has(task.id) ? ids : new Set(ids).add(task.id)));
+    }
+  }, [task, verdict, revealed]);
 
   const files = useFileQueue();
   const [split, setSplit] = useState(HALF);
@@ -67,8 +95,14 @@ export function App() {
 
   const pick = (query: string) => {
     run(query);
-    // The examples are at the bottom of the panel, and the query they set is at its top.
+    // Tasks and examples are at the bottom of the panel, and what they set is at its top.
     side.current?.scrollTo({ top: 0 });
+  };
+
+  const openTask = (next: Task) => {
+    setTask(next);
+    setRevealed(false);
+    pick("");
   };
 
   const addTable = (table: Table) => {
@@ -77,7 +111,10 @@ export function App() {
     );
     setImported([...others, table]);
     // The query on screen was about the sample data.
-    if (isSample) run(`SELECT * FROM ${quoteName(table.name)};`);
+    if (isSample) {
+      setTask(null);
+      run(`SELECT * FROM ${quoteName(table.name)};`);
+    }
   };
 
   const removeTable = (name: string) => {
@@ -95,6 +132,18 @@ export function App() {
 
       <main className="layout" style={{ "--split": split } as CSSProperties}>
         <div className="side" ref={side}>
+          {task && (
+            <TaskCard
+              key={task.id}
+              task={task}
+              revealed={revealed}
+              onReveal={() => setRevealed(true)}
+              onRun={run}
+              onPick={openTask}
+              onClose={() => setTask(null)}
+            />
+          )}
+
           <section className="card" aria-label="Zapytanie">
             <SqlEditor
               value={sql}
@@ -110,7 +159,9 @@ export function App() {
                 <kbd>Ctrl</kbd> + <kbd>Enter</kbd>
               </span>
             </div>
-            {stale && <p className="note">Wynik pokazuje poprzednią wersję zapytania.</p>}
+            {stale && outcome && (
+              <p className="note">Wynik pokazuje poprzednią wersję zapytania.</p>
+            )}
           </section>
 
           <DataPanel
@@ -121,7 +172,18 @@ export function App() {
             onRemove={removeTable}
           />
 
-          {isSample && <Examples current={executed} onPick={pick} />}
+          {isSample && (
+            <>
+              <TaskList current={task} solved={solved} onPick={openTask} />
+              <Examples
+                current={executed}
+                onPick={(query) => {
+                  setTask(null);
+                  pick(query);
+                }}
+              />
+            </>
+          )}
         </div>
 
         <Splitter value={split} onChange={setSplit} />
@@ -141,7 +203,22 @@ export function App() {
             />
           )}
 
-          {"error" in outcome ? (
+          {verdict && given && expected && (
+            <VerdictView
+              key={executed}
+              verdict={verdict}
+              given={given}
+              expected={expected}
+              revealed={revealed}
+            />
+          )}
+
+          {!outcome ? (
+            <p className="card note">
+              Napisz zapytanie i naciśnij „Prześwietl”.
+              {task && " Wynik zostanie porównany z rozwiązaniem zadania."}
+            </p>
+          ) : "error" in outcome ? (
             <p className="message error" role="alert">
               {outcome.error.message}
             </p>

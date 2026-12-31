@@ -120,12 +120,12 @@ interface Props {
 
 export function Examples({ current, onPick }: Props) {
   return (
-    <details className="card examples">
+    <details className="card chooser examples">
       <summary>
         <h2 className="card-title">Przykłady</h2>
       </summary>
       {GROUPS.map(({ topic, examples }) => (
-        <div className="example-group" key={topic}>
+        <div className="chip-group" key={topic}>
           <h3>{topic}</h3>
           <div className="chips">
             {examples.map(({ label, sql }) => {
