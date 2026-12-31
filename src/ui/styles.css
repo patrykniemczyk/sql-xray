@@ -333,6 +333,11 @@ input {
   opacity: 0.75;
 }
 
+/* Faded text is too faint on the accent color. */
+.editor .cm-tooltip-autocomplete [aria-selected] .cm-completionDetail {
+  opacity: 1;
+}
+
 .tok-keyword {
   color: light-dark(#6d28d9, #c4a6ff);
   font-weight: 600;

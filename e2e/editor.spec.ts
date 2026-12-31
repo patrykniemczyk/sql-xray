@@ -82,6 +82,8 @@ for (const colorScheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme });
     await type(page, "select * from ");
     await expect(suggestion(page, "uczniowie")).toBeVisible();
+    // Whether axe can measure this contrast depends on the fonts of the system.
+    await expect(page.locator("[aria-selected] .cm-completionDetail")).toHaveCSS("opacity", "1");
     expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
   });
 }
