@@ -1,8 +1,6 @@
 # sql-xray
 
-Rentgen zapytań SQL do zadań maturalnych z informatyki (dialekt MySQL/MariaDB). Pokazuje etapy
-wykonania zapytania, odrzucone wiersze i grupy oraz ostrzega przed typowymi pułapkami. Działa
-w całości w przeglądarce.
+Rentgen zapytań SQL do zadań maturalnych z informatyki (dialekt MySQL/MariaDB). Pokazuje etapy wykonania zapytania, odrzucone wiersze i grupy oraz ostrzega przed typowymi pułapkami. Działa w całości w przeglądarce.
 
 Strona: <https://patrykniemczyk.github.io/sql-xray/>
 
@@ -12,8 +10,7 @@ Instrukcja obsługi jest w aplikacji, w polu „Jak korzystać”.
 
 - etapy od `FROM` do `LIMIT`, z rozróżnieniem `FALSE` i `UNKNOWN`,
 - złączenia, grupowanie, podzapytania (także skorelowane), `WITH`, remisy przy `LIMIT`,
-- import plików `.txt` i `.csv` (kodowanie, separator, nagłówek i typy kolumn są rozpoznawane
-  i można je poprawić); dane nie opuszczają przeglądarki i znikają po odświeżeniu strony,
+- import plików `.txt` i `.csv` (kodowanie, separator, nagłówek i typy kolumn są rozpoznawane i można je poprawić); dane nie opuszczają przeglądarki i znikają po odświeżeniu strony,
 - zadania do samodzielnego rozwiązania ze sprawdzaniem wyniku,
 - edytor, który podpowiada nazwy tabel i kolumn i pisze słowa kluczowe wielkimi literami.
 
@@ -33,22 +30,17 @@ npm run build     # wersja produkcyjna w dist/
 
 ## Wdrożenie
 
-Każde wypchnięcie na `main` uruchamia `.github/workflows/deploy.yml`, który po przejściu testów
-publikuje `dist/` w GitHub Pages. Jednorazowo trzeba w ustawieniach repozytorium (Settings → Pages)
-wybrać źródło „GitHub Actions”.
+Każde wypchnięcie na `main` uruchamia `.github/workflows/deploy.yml`, który po przejściu testów publikuje `dist/` w GitHub Pages.
 
-Ścieżki w zbudowanej stronie są względne, więc `dist/` można też umieścić na dowolnym innym
-serwerze plików statycznych.
+Ścieżki w zbudowanej stronie są względne, więc `dist/` można też umieścić na dowolnym innym serwerze plików statycznych.
 
 ## Budowa
 
-- `src/engine` — własny lekser, parser i silnik zapisujący ślad wykonania (TypeScript, bez
-  zależności od przeglądarki); SQLite służy w testach jako wyrocznia,
+- `src/engine` — własny lekser, parser i silnik zapisujący ślad wykonania (TypeScript, bez zależności od przeglądarki); SQLite służy w testach jako wyrocznia,
 - `src/import` — wczytywanie plików,
 - `src/tasks` — zadania i porównywanie wyników,
 - `src/ui` — interfejs w React.
 
 ## Dodawanie zadań
 
-Zadanie to wpis w `src/tasks/tasks.ts`: polecenie (wymienia kolumny w oczekiwanej kolejności)
-i rozwiązanie wzorcowe. Oczekiwane wiersze dopisuje się ręcznie w `src/tasks/check.test.ts`.
+Zadanie to wpis w `src/tasks/tasks.ts`: polecenie (wymienia kolumny w oczekiwanej kolejności) i rozwiązanie wzorcowe. Oczekiwane wiersze dopisuje się ręcznie w `src/tasks/check.test.ts`.
