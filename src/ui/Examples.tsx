@@ -95,6 +95,15 @@ const GROUPS = [
     ],
   },
   {
+    topic: "WITH",
+    examples: [
+      {
+        label: "Tabele pomocnicze",
+        sql: "WITH liczby AS (\n  SELECT id_ucznia, COUNT(*) AS ile\n  FROM wypozyczenia\n  GROUP BY id_ucznia\n),\nrekord AS (\n  SELECT MAX(ile) AS najwiecej FROM liczby\n)\nSELECT imie, nazwisko, ile\nFROM uczniowie AS u\nJOIN liczby AS l ON u.id = l.id_ucznia\nJOIN rekord AS r ON l.ile = r.najwiecej;",
+      },
+    ],
+  },
+  {
     topic: "DISTINCT, ORDER BY, LIMIT",
     examples: [
       {

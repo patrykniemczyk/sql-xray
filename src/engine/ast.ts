@@ -77,6 +77,20 @@ export interface Query {
   span: Span;
 }
 
+/** A table defined by WITH, for the query that follows. */
+export interface CommonTable {
+  name: string;
+  /** The names given in parentheses after the name of the table. */
+  columns: string[] | null;
+  query: Query;
+  span: Span;
+}
+
+/** A whole statement: the query and the tables that WITH defines for it. */
+export interface Statement extends Query {
+  with: CommonTable[];
+}
+
 export function children(expression: Expression): Expression[] {
   switch (expression.kind) {
     case "literal":

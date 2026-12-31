@@ -3,6 +3,7 @@ import { RESERVED } from "../engine/parser";
 
 /** What the editor suggests; only what the engine can run. */
 export const KEYWORDS = [
+  "WITH",
   "SELECT",
   "DISTINCT",
   "FROM",

@@ -1,4 +1,4 @@
-import type { Chain, Expression, Join } from "./ast";
+import type { Chain, Expression, Join, Query } from "./ast";
 import { textKey } from "./collation";
 import { type ColumnResolver, type Compiled, compile, toTruth } from "./compile";
 import { atomsOf, describeCondition } from "./condition";
@@ -6,7 +6,7 @@ import { runSelect } from "./group";
 import { conjunctsOf, findJoinPitfalls } from "./join-pitfalls";
 import { list } from "./list";
 import { parse, quoteName } from "./parser";
-import { findPitfalls, selfComparisons } from "./pitfalls";
+import { findPitfalls, type Pitfall, selfComparisons } from "./pitfalls";
 import {
   baseRelation,
   type Condition,
@@ -22,9 +22,16 @@ import {
   type Source,
   selectRows,
 } from "./relation";
-import { headers, resolver, type Scope, textOf } from "./scope";
-import { Subqueries } from "./subquery";
-import type { FilterRow, FilterStage, JoinSide, JoinStage, QueryResult } from "./trace";
+import { headers, resolver, type Scope, sameName, textOf } from "./scope";
+import { type AvailableTable, asTable, Subqueries } from "./subquery";
+import type {
+  CommonTableStage,
+  FilterRow,
+  FilterStage,
+  JoinSide,
+  JoinStage,
+  QueryResult,
+} from "./trace";
 import { type Database, type Span, SqlError, type Value } from "./types";
 
 export type * from "./trace";
@@ -359,10 +366,16 @@ function filter(
   };
 }
 
-export function runQuery(sql: string, database: Database, limits: Limits = LIMITS): QueryResult {
-  const query = parse(sql);
-  const inner = (text: string) => runQuery(text, database, limits);
-  const subqueries = new Subqueries(sql, database, inner, limits.pairs);
+/** Runs one query of a statement; `pending` are the WITH tables it cannot see yet. */
+function runSelectQuery(
+  sql: string,
+  query: Query,
+  database: AvailableTable[],
+  limits: Limits,
+  pending: string[],
+): QueryResult {
+  const inner = (text: string) => runSelectQuery(text, parse(text), database, limits, pending);
+  const subqueries = new Subqueries(sql, database, inner, limits.pairs, pending);
   const sources = subqueries.sources(query);
   const scope: Scope = { sources, query, references: new Map(), subqueries };
 
@@ -387,14 +400,16 @@ export function runQuery(sql: string, database: Database, limits: Limits = LIMIT
   const selected = runSelect(sql, scope, result.relation, filtered?.kept ?? null);
 
   return {
+    with: [],
     from: {
       kind: "from",
-      tables: sources.map(({ name, qualifier, columns, rows, derived }) => ({
+      tables: sources.map(({ name, qualifier, columns, rows, derived, fromWith }) => ({
         name,
         alias: qualifier === name ? null : qualifier,
         columns: columns.map((column) => column.name),
         rows: list(rows.length, (index) => rows[index] as Value[]),
         derived: derived ?? null,
+        fromWith: fromWith ?? false,
       })),
     },
     joins: stages,
@@ -414,4 +429,41 @@ export function runQuery(sql: string, database: Database, limits: Limits = LIMIT
       ...subqueries.pitfalls,
     ],
   };
+}
+
+export function runQuery(sql: string, database: Database, limits: Limits = LIMITS): QueryResult {
+  const { with: definitions, ...query } = parse(sql);
+  let tables: AvailableTable[] = database;
+  const stages: CommonTableStage[] = [];
+  const pitfalls: Pitfall[] = [];
+
+  definitions.forEach((definition, index) => {
+    const { name, span } = definition;
+    if (stages.some((stage) => sameName(stage.name, name))) {
+      throw new SqlError(`Nazwa „${name}” występuje w WITH dwa razy.`, span);
+    }
+    const pending = definitions.slice(index).map((later) => later.name);
+    const result = runSelectQuery(sql, definition.query, tables, limits, pending);
+    const table = asTable(name, definition.columns, result, span, `w tabeli „${name}” z WITH`);
+    // Like MySQL, a name from WITH hides a table of the same name.
+    tables = [
+      ...tables.filter((other) => !sameName(other.name, name)),
+      { ...table, fromWith: true },
+    ];
+    stages.push({
+      name,
+      columns: table.columns.map((column) => column.name),
+      sql: sql.slice(definition.query.span.start, definition.query.span.end),
+      result,
+    });
+    pitfalls.push(
+      ...result.pitfalls.map((pitfall) => ({
+        ...pitfall,
+        message: `W tabeli „${name}”: ${pitfall.message}`,
+      })),
+    );
+  });
+
+  const result = runSelectQuery(sql, query, tables, limits, []);
+  return { ...result, with: stages, pitfalls: [...pitfalls, ...result.pitfalls] };
 }

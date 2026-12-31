@@ -1,7 +1,9 @@
 import { fold } from "../engine/collation";
-import { quoteName, RESERVED } from "../engine/parser";
-import type { Database, Table } from "../engine/types";
-import { isQuoted, type Scanned, scan } from "./scan";
+import { quoteName } from "../engine/parser";
+import type { Database } from "../engine/types";
+import { type Named, readWith } from "./commonTables";
+import { nameOf, outline, same } from "./outline";
+import { isQuoted, scan } from "./scan";
 import { FUNCTION_NAMES, KEYWORD_WORDS, KEYWORDS } from "./words";
 
 export interface Suggestion {
@@ -19,64 +21,7 @@ export interface Suggestions {
   options: Suggestion[];
 }
 
-interface TableName {
-  /** Null for the result of a subquery. */
-  table: string | null;
-  alias: string | null;
-}
-
-const CLAUSES = new Set(["SELECT", "FROM", "WHERE", "GROUP", "HAVING", "ORDER", "LIMIT", "ON"]);
-
-const same = (left: string, right: string) => fold(left) === fold(right);
-
-function nameOf(token: Scanned | undefined): string | null {
-  if (token?.kind === "identifier") return token.text.replace(/^`|`$/g, "").replaceAll("``", "`");
-  return token?.kind === "word" && !RESERVED.has(token.text.toUpperCase()) ? token.text : null;
-}
-
-/** Reads the tables and aliases of a query, and the clause in which the given position is. */
-function outline(tokens: Scanned[], position: number) {
-  const tables: TableName[] = [];
-  const columnAliases: string[] = [];
-  // One entry for every open parenthesis, so that a subquery does not change the outer clause.
-  const clauses = [""];
-  let clause = "";
-
-  tokens.forEach((token, index) => {
-    const word = token.text.toUpperCase();
-    const top = clauses.length - 1;
-    const current = clauses[top] as string;
-
-    if (word === "(") clauses.push(current);
-    else if (word === ")") {
-      if (top > 0) clauses.pop();
-      if (clauses.at(-1) === "FROM") {
-        const alias = nameOf(
-          tokens[index + (tokens[index + 1]?.text.toUpperCase() === "AS" ? 2 : 1)],
-        );
-        if (alias) tables.push({ table: null, alias });
-      }
-    } else if (token.kind === "word" && word === "JOIN") clauses[top] = "FROM";
-    else if (token.kind === "word" && CLAUSES.has(word)) clauses[top] = word;
-    else if (word === "AS" && current === "SELECT") {
-      const alias = nameOf(tokens[index + 1]);
-      if (alias) columnAliases.push(alias);
-    }
-
-    const next = clauses.at(-1) as string;
-    if (next === "FROM" && (word === "FROM" || word === "JOIN" || word === ",")) {
-      const table = nameOf(tokens[index + 1]);
-      if (table) {
-        const skip = tokens[index + 2]?.text.toUpperCase() === "AS" ? 3 : 2;
-        tables.push({ table, alias: nameOf(tokens[index + skip]) });
-      }
-    }
-    if (token.end <= position) clause = next;
-  });
-  return { tables, columnAliases, clause };
-}
-
-function columnsOf(table: Table): Suggestion[] {
+function columnsOf(table: Named): Suggestion[] {
   return table.columns.map(({ name }) => ({
     label: name,
     kind: "column",
@@ -85,7 +30,7 @@ function columnsOf(table: Table): Suggestion[] {
   }));
 }
 
-const tableSuggestion = ({ name }: Table): Suggestion => ({
+const tableSuggestion = ({ name }: Named): Suggestion => ({
   label: name,
   kind: "table",
   insert: quoteName(name),
@@ -116,11 +61,11 @@ export function suggest(
   if (previous === "AS") return null;
 
   // The word under the cursor is not yet a table or an alias.
-  const { tables, columnAliases, clause } = outline(
-    code.filter((token) => token !== typed),
-    from,
-  );
-  const find = (name: string) => database.find((table) => same(table.name, name));
+  const others = code.filter((token) => token !== typed);
+  const { query, available, naming } = readWith(others, from, database);
+  if (naming) return null;
+  const { tables, columnAliases, clause } = outline(query, from);
+  const find = (name: string) => available.find((table) => same(table.name, name));
 
   const offer = (options: Suggestion[]): Suggestions | null => {
     const start = fold(prefix);
@@ -145,7 +90,7 @@ export function suggest(
   }
 
   if (clause === "FROM" && ["FROM", "JOIN", ","].includes(previous)) {
-    return offer(database.map(tableSuggestion));
+    return offer(available.map(tableSuggestion));
   }
   if (prefix === "" && !explicit) return null;
 
@@ -156,7 +101,7 @@ export function suggest(
       : [];
   if (clause === "FROM") return offer(keywords);
 
-  const used = database.filter((table) =>
+  const used = available.filter((table) =>
     tables.some((entry) => entry.table !== null && same(entry.table, table.name)),
   );
   const columns = used.flatMap(columnsOf);

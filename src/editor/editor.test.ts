@@ -84,6 +84,39 @@ describe("suggest", () => {
     expect(labels("SELECT | FROM uczniowie", sampleDatabase, true)).toContain("imie");
   });
 
+  it("knows the tables defined by WITH and their columns", () => {
+    const with_ = "WITH liczby AS (SELECT id_ucznia, COUNT(*) AS ile FROM wypozyczenia GROUP BY 1)";
+    expect(labels(`${with_} SELECT * FROM |`)).toEqual(["uczniowie", "wypozyczenia", "liczby"]);
+    expect(labels(`${with_} SELECT il| FROM liczby`)).toEqual(["ile"]);
+    expect(labels(`${with_} SELECT l.| FROM liczby l`)).toEqual(["id_ucznia", "ile"]);
+    // The tables inside a definition are not tables of the main query.
+    expect(labels(`${with_} SELECT tyt| FROM liczby`)).toEqual([]);
+    expect(labels(`${with_} se|`)).toEqual(["SELECT"]);
+  });
+
+  it("suggests inside a definition what that definition can read", () => {
+    expect(labels("WITH a AS (SELECT naz| FROM uczniowie) SELECT * FROM a")).toEqual(["nazwisko"]);
+    expect(labels("WITH a AS (SELECT * FROM uczniowie), b AS (SELECT * FROM |")).toContain("a");
+    expect(labels("WITH a AS (SELECT * FROM |), b AS (SELECT 1 FROM a)")).not.toContain("b");
+  });
+
+  it("reads the columns of a definition with a star, a list of names or an open query", () => {
+    expect(labels("WITH a AS (SELECT * FROM uczniowie) SELECT mia| FROM a")).toEqual(["miasto"]);
+    expect(labels("WITH a (x_1, x_2) AS (SELECT 1, 2 FROM uczniowie) SELECT x_| FROM a")).toEqual([
+      "x_1",
+      "x_2",
+    ]);
+    expect(labels("WITH a AS (SELECT u.imie, klasa k FROM uczniowie u) SELECT a.| FROM a")).toEqual(
+      ["imie", "k"],
+    );
+  });
+
+  it("keeps quiet where a new name is written after WITH", () => {
+    expect(at("WITH ucz|")).toBeNull();
+    expect(at("WITH a AS (SELECT * FROM uczniowie), wy|")).toBeNull();
+    expect(at("WITH a (imi|")).toBeNull();
+  });
+
   it("writes names that need them with backticks", () => {
     expect(at("SELECT * FROM ps|", imported)?.options[0]?.insert).toBe("`psy rasy`");
     expect(at("SELECT dat| FROM `psy rasy`", imported)?.options[0]?.insert).toBe(

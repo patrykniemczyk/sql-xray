@@ -15,20 +15,22 @@ interface StageProps {
   summary: string;
   children: ReactNode;
   closed?: boolean;
+  /** Stands in place of the number for a stage that is not one of the numbered ones. */
+  mark?: string;
 }
 
-export function Stage({ title, summary, children, closed }: StageProps) {
+export function Stage({ title, summary, children, closed, mark }: StageProps) {
   const [, step, name = title] = title.match(/^(\d+)\. (.*)$/) ?? [];
   const owner = useContext(StageOwner);
   return (
     <section
-      className={step ? "card stage" : "card stage final"}
+      className={step || mark ? "card stage" : "card stage final"}
       aria-label={owner ? `${title} (${owner})` : title}
     >
       <details open={!closed}>
         <summary>
           <span className="step" aria-hidden="true">
-            {step ?? "✓"}
+            {step ?? mark ?? "✓"}
           </span>
           <h2>{name}</h2> <span className="summary">{summary}</span>
         </summary>

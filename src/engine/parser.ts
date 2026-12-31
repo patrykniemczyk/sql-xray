@@ -2,12 +2,14 @@ import type {
   AggregateName,
   BinaryOperator,
   Chain,
+  CommonTable,
   Expression,
   Join,
   Limit,
   OrderItem,
   Query,
   SelectItem,
+  Statement,
   TableRef,
 } from "./ast";
 import { type Token, tokenize } from "./lexer";
@@ -17,7 +19,7 @@ export const RESERVED: ReadonlySet<string> = new Set(
   (
     "SELECT FROM WHERE AND OR XOR NOT IN BETWEEN LIKE IS NULL TRUE FALSE AS DISTINCT GROUP BY " +
     "HAVING ORDER LIMIT JOIN INNER LEFT RIGHT OUTER CROSS NATURAL ON USING UNION DIV MOD ASC " +
-    "DESC EXISTS CASE WHEN THEN ELSE END"
+    "DESC EXISTS CASE WHEN THEN ELSE END WITH"
   ).split(" "),
 );
 
@@ -25,6 +27,7 @@ const NOT_YET: Record<string, string> = {
   NATURAL: "NATURAL JOIN nie jest obsługiwane. Zapisz warunek: JOIN ... ON.",
   USING: "USING nie jest obsługiwane. Zapisz warunek po ON.",
   UNION: "UNION nie jest obsługiwane.",
+  WITH: "WITH może stać tylko na samym początku zapytania.",
 };
 
 const CLAUSES: Record<string, string> = {
@@ -60,7 +63,7 @@ export function quoteName(name: string): string {
   return plain ? name : `\`${name.replaceAll("`", "``")}\``;
 }
 
-export function parse(sql: string): Query {
+export function parse(sql: string): Statement {
   return new Parser(tokenize(sql)).query();
 }
 
@@ -135,9 +138,11 @@ class Parser {
     return this.isName() ? this.advance().text : null;
   }
 
-  query(): Query {
+  query(): Statement {
+    const commonTables = this.accept("WITH") ? this.commonTables() : [];
     if (!this.is("SELECT")) {
-      throw new SqlError("Zapytanie musi zaczynać się od SELECT.", this.current);
+      if (commonTables.length > 0) this.fail("Po tabelach z WITH oczekiwano „SELECT”");
+      throw new SqlError("Zapytanie musi zaczynać się od SELECT lub WITH.", this.current);
     }
     const query = this.select();
 
@@ -157,7 +162,30 @@ class Parser {
       }
       this.fail("Oczekiwano końca zapytania");
     }
-    return query;
+    return { ...query, with: commonTables };
+  }
+
+  private commonTables(): CommonTable[] {
+    if (this.is("RECURSIVE") && this.isName(this.peek(1))) {
+      throw new SqlError("WITH RECURSIVE nie jest obsługiwane.", this.current);
+    }
+    const tables: CommonTable[] = [];
+    do {
+      const { start } = this.current;
+      const name = this.name("nazwy tabeli po WITH").text;
+      let columns: string[] | null = null;
+      if (this.accept("(")) {
+        columns = [];
+        do columns.push(this.name("nazwy kolumny").text);
+        while (this.accept(","));
+        this.expect(")");
+      }
+      this.expect("AS");
+      this.expect("(");
+      const query = this.nested();
+      tables.push({ name, columns, query, span: this.spanFrom(start) });
+    } while (this.accept(","));
+    return tables;
   }
 
   /** A query inside parentheses; the opening one has already been read. */
@@ -234,6 +262,7 @@ class Parser {
   private tableRef(): TableRef {
     const { start } = this.current;
     if (this.accept("(")) {
+      if (this.is("WITH")) this.fail("Oczekiwano „SELECT”");
       if (!this.is("SELECT")) {
         throw new SqlError(
           "Nawiasy w FROM mogą obejmować tylko podzapytanie.",

@@ -24,6 +24,7 @@ export function Stages({ result, nested }: { result: QueryResult; nested?: boole
   // Without these stages SELECT already shows the answer.
   const reshaped = Boolean(distinct || order || limit);
   const pipeline = [
+    ...result.with.map((table) => `WITH ${table.name}: ${format(table.result.result.rows.length)}`),
     `FROM: ${from.tables.map((table) => format(table.rows.length)).join(", ")}`,
     ...joins.map((join) => `JOIN: ${format(join.total)}`),
     where && `WHERE: ${format(where.kept)}`,
@@ -46,6 +47,10 @@ export function Stages({ result, nested }: { result: QueryResult; nested?: boole
           </Fragment>
         ))}
       </p>
+      {result.with.map((table) => (
+        <CommonTableView key={table.name} table={table} />
+      ))}
+      {result.with.length > 0 && <h2 className="main-query">Zapytanie główne</h2>}
       <FromView stage={from} closed={nested} />
       {joins.map((join, index) => (
         // biome-ignore lint/suspicious/noArrayIndexKey: steps never reorder
@@ -63,10 +68,41 @@ export function Stages({ result, nested }: { result: QueryResult; nested?: boole
   );
 }
 
+/** A table defined by WITH: what it holds and, on request, how it was made. */
+function CommonTableView({ table }: { table: QueryResult["with"][number] }) {
+  const [open, setOpen] = useState(false);
+  const { name, columns, sql, result } = table;
+  const { rows } = result.result;
+  return (
+    <Stage
+      title={`WITH ${name}`}
+      mark="W"
+      summary={`tabela pomocnicza, wierszy: ${format(rows.length)}`}
+    >
+      <p className="note">Powstaje przed głównym zapytaniem, które używa jej jak zwykłej tabeli.</p>
+      <p>
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-label={`Prześwietl tabelę ${name}`}
+          onClick={() => setOpen(!open)}
+        >
+          prześwietl
+        </button>
+      </p>
+      {open && <Nested title={`Etapy: ${name}`} sql={sql} result={result} />}
+      <Table columns={columns} rows={rows} />
+    </Stage>
+  );
+}
+
 type FromTable = FromStage["tables"][number];
 
-const describe = ({ name, alias, derived }: FromTable) =>
-  derived ? `${name} (z podzapytania)` : alias ? `${name} (alias ${alias})` : name;
+function describe({ name, alias, derived, fromWith }: FromTable) {
+  if (derived) return `${name} (z podzapytania)`;
+  const notes = [fromWith && "z WITH", alias && `alias ${alias}`].filter(Boolean);
+  return notes.length > 0 ? `${name} (${notes.join(", ")})` : name;
+}
 
 /** A table made by a subquery can show how it was made. */
 function Derived({ name, derived }: { name: string; derived: NonNullable<FromTable["derived"]> }) {

@@ -101,6 +101,28 @@ function subquery(): string {
   ])();
 }
 
+test("agrees with SQLite on random tables defined by WITH", () => {
+  const sqlite = open();
+
+  for (let i = 0; i < 200; i++) {
+    const definitions =
+      `WITH x AS (SELECT id, a, b, s FROM t WHERE ${condition(2)}), ` +
+      "y (k, v) AS (SELECT a, COUNT(*) FROM x GROUP BY a)";
+    const sql = pick([
+      () => `${definitions} SELECT k, v FROM y`,
+      () => `${definitions} SELECT x.id, y.v FROM x JOIN y ON x.a = y.k`,
+      () => `${definitions} SELECT id FROM t WHERE a IN (SELECT k FROM y WHERE v > ${next(4)})`,
+      () => `${definitions} SELECT id FROM t o WHERE EXISTS (SELECT 1 FROM x WHERE x.a = o.b)`,
+    ])();
+    const actual = toArray(runQuery(sql, database).result.rows).map((row) => JSON.stringify(row));
+    const expected = sqlite
+      .prepare(sql)
+      .all()
+      .map((row) => JSON.stringify(Object.values(row)));
+    expect(actual.sort(), sql).toEqual(expected.sort());
+  }
+});
+
 test("agrees with SQLite on random subqueries", () => {
   const sqlite = open();
 

@@ -13,7 +13,7 @@ import type { Pitfall } from "./pitfalls";
 import type { Source } from "./relation";
 import { sameName } from "./scope";
 import type { QueryResult, SubqueryInfo, SubqueryRun } from "./trace";
-import { type Column, type Database, type Span, SqlError, type Value } from "./types";
+import { type Column, type Span, SqlError, type Table, type Value } from "./types";
 
 type ColumnNode = Extract<Expression, { kind: "column" }>;
 
@@ -39,7 +39,41 @@ interface Prepared {
   answers: Map<string, Answer>;
 }
 
+/** A table that FROM can name; some are defined by WITH. */
+export type AvailableTable = Table & { fromWith?: boolean };
+
 const PREFIX = "W podzapytaniu: ";
+
+/** The result of a query as a table that FROM can read. */
+export function asTable(
+  name: string,
+  columnNames: string[] | null,
+  { result }: QueryResult,
+  span: Span,
+  /** How error messages call the table, e.g. "w podzapytaniu „t”". */
+  place: string,
+): Table {
+  const { columns: selected, types, rows } = result;
+  if (columnNames && columnNames.length !== selected.length) {
+    throw new SqlError(
+      `Liczba nazw kolumn po „${name}” (${columnNames.length}) różni się od liczby kolumn ` +
+        `zwracanych przez zapytanie (${selected.length}).`,
+      span,
+    );
+  }
+  const names = columnNames ?? selected;
+  const columns = names.map((column, index): Column => {
+    if (names.findIndex((other) => sameName(other, column)) !== index) {
+      throw new SqlError(
+        `Kolumna „${column}” występuje ${place} dwa razy. Nadaj kolumnom różne aliasy.`,
+        span,
+      );
+    }
+    const type = types[index];
+    return { name: column, type: type === "number" ? "decimal" : type === "date" ? type : "text" };
+  });
+  return { name, columns, rows: Array.from({ length: rows.length }, (_, i) => rows.at(i)) };
+}
 
 function literal(value: Value): string {
   if (value === null) return "NULL";
@@ -75,10 +109,12 @@ export class Subqueries {
 
   constructor(
     private readonly sql: string,
-    private readonly database: Database,
+    private readonly database: AvailableTable[],
     private readonly run: (sql: string) => QueryResult,
     /** Largest number of table rows all runs of subqueries may read together. */
     private readonly budget: number,
+    /** Names that WITH defines only later, so they cannot be used yet. */
+    private readonly pending: string[],
   ) {}
 
   get pitfalls(): Pitfall[] {
@@ -110,7 +146,17 @@ export class Subqueries {
 
   private named(name: string, span: Span) {
     const table = this.database.find((candidate) => sameName(candidate.name, name));
-    if (table) return { name: table.name, columns: table.columns, rows: table.rows };
+    if (table) {
+      const { columns, rows, fromWith = false } = table;
+      return { name: table.name, columns, rows, fromWith };
+    }
+    if (this.pending.some((later) => sameName(later, name))) {
+      throw new SqlError(
+        `Tabeli „${name}” nie można tu jeszcze użyć: w WITH widać tylko tabele zdefiniowane ` +
+          "wcześniej. WITH RECURSIVE nie jest obsługiwane.",
+        span,
+      );
+    }
     const available = this.database.map((candidate) => candidate.name).join(", ");
     throw new SqlError(`Nie ma tabeli „${name}”. Dostępne tabele: ${available}.`, span);
   }
@@ -123,23 +169,8 @@ export class Subqueries {
       this.report(execution.pitfalls);
     }
     const { sql, result } = execution;
-    const { columns: names, types, rows } = result.result;
-    const columns = names.map((column, index): Column => {
-      if (names.findIndex((other) => sameName(other, column)) !== index) {
-        throw new SqlError(
-          `Kolumna „${column}” występuje w podzapytaniu „${name}” dwa razy. Nadaj kolumnom ` +
-            "różne aliasy.",
-          query.span,
-        );
-      }
-      const type = types[index];
-      return {
-        name: column,
-        type: type === "number" ? "decimal" : type === "date" ? type : "text",
-      };
-    });
-    const values = Array.from({ length: rows.length }, (_, index) => rows.at(index));
-    return { name, columns, rows: values, derived: { sql, result } };
+    const table = asTable(name, null, result, query.span, `w podzapytaniu „${name}”`);
+    return { ...table, derived: { sql, result } };
   }
 
   /** The compiled form of a subquery used in an expression. */

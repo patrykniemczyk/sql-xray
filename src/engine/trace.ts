@@ -12,6 +12,8 @@ export interface FromStage {
     rows: List<Value[]>;
     /** Set when the table is the result of a subquery. */
     derived: { sql: string; result: QueryResult } | null;
+    /** Whether WITH defines the table. */
+    fromWith: boolean;
   }[];
 }
 
@@ -151,7 +153,16 @@ export interface LimitStage {
   rows: List<{ values: Value[]; kept: boolean; tied: boolean }>;
 }
 
+/** A table that WITH defines, computed before the query that follows. */
+export interface CommonTableStage {
+  name: string;
+  columns: string[];
+  sql: string;
+  result: QueryResult;
+}
+
 export interface QueryResult {
+  with: CommonTableStage[];
   from: FromStage;
   joins: JoinStage[];
   where: FilterStage | null;

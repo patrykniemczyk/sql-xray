@@ -10,6 +10,7 @@ export interface Source {
   /** Position of the first column of this table in a combined row. */
   offset: number;
   /** The subquery that produced the table. */
+  fromWith?: boolean;
   derived?: { sql: string; result: QueryResult };
 }
 

@@ -16,6 +16,9 @@ export function Help() {
           , a zamianę na wielkie litery cofa <kbd>Ctrl</kbd> + <kbd>Z</kbd>.
         </li>
         <li>
+          Tabele z <code>WITH</code> są liczone i pokazane przed głównym zapytaniem.
+        </li>
+        <li>
           Etapy są pokazane w kolejności wykonywania, a nie pisania: FROM, JOIN, WHERE, GROUP BY,
           HAVING, SELECT, DISTINCT, ORDER BY, LIMIT.
         </li>
@@ -44,7 +47,7 @@ export function Help() {
       <h3>Czego tu nie ma</h3>
       <p>
         Aplikacja liczy tak jak MySQL/MariaDB (np. w XAMPP). Nie obsługuje zmiany danych (INSERT,
-        UPDATE, DELETE), UNION, WITH, funkcji okienkowych ani ANY i ALL.
+        UPDATE, DELETE), UNION, WITH RECURSIVE, funkcji okienkowych ani ANY i ALL.
       </p>
     </details>
   );

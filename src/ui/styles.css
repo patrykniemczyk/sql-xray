@@ -649,6 +649,11 @@ summary {
   margin-top: 0;
 }
 
+.main-query {
+  margin: 0.5rem 0 0;
+  font-size: 1.05rem;
+}
+
 .final {
   border-color: var(--true-text);
 }
