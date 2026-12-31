@@ -1,0 +1,318 @@
+import type { BinaryOperator, Expression, Query, SelectItem } from "./ast";
+import { type Token, tokenize } from "./lexer";
+import { type Span, SqlError } from "./types";
+
+const RESERVED = new Set(
+  (
+    "SELECT FROM WHERE AND OR XOR NOT IN BETWEEN LIKE IS NULL TRUE FALSE AS DISTINCT GROUP BY " +
+    "HAVING ORDER LIMIT JOIN INNER LEFT RIGHT OUTER CROSS NATURAL ON USING UNION DIV MOD ASC " +
+    "DESC EXISTS CASE WHEN THEN ELSE END"
+  ).split(" "),
+);
+
+const NOT_YET: Record<string, string> = {
+  JOIN: "Złączenia (JOIN) pojawią się w etapie 3.",
+  INNER: "Złączenia (JOIN) pojawią się w etapie 3.",
+  LEFT: "Złączenia (JOIN) pojawią się w etapie 3.",
+  RIGHT: "Złączenia (JOIN) pojawią się w etapie 3.",
+  CROSS: "Złączenia (JOIN) pojawią się w etapie 3.",
+  NATURAL: "Złączenia (JOIN) pojawią się w etapie 3.",
+  ",": "Złączenia kilku tabel pojawią się w etapie 3.",
+  GROUP: "GROUP BY pojawi się w etapie 4.",
+  HAVING: "HAVING pojawi się w etapie 4.",
+  DISTINCT: "DISTINCT pojawi się w etapie 5.",
+  ORDER: "ORDER BY pojawi się w etapie 5.",
+  LIMIT: "LIMIT pojawi się w etapie 5.",
+  UNION: "UNION nie jest obsługiwane.",
+};
+
+const COMPARISONS: Record<string, BinaryOperator> = {
+  "=": "=",
+  "<>": "<>",
+  "!=": "<>",
+  "<": "<",
+  "<=": "<=",
+  ">": ">",
+  ">=": ">=",
+  "<=>": "<=>",
+};
+
+export function parse(sql: string): Query {
+  return new Parser(tokenize(sql)).query();
+}
+
+class Parser {
+  private index = 0;
+
+  constructor(private readonly tokens: Token[]) {}
+
+  private get current(): Token {
+    return this.peek(0);
+  }
+
+  private peek(offset: number): Token {
+    // tokenize() always appends an "end" token.
+    return this.tokens[Math.min(this.index + offset, this.tokens.length - 1)] as Token;
+  }
+
+  private get previousEnd(): number {
+    return this.tokens[this.index - 1]?.end ?? 0;
+  }
+
+  private advance(): Token {
+    const token = this.current;
+    this.index++;
+    return token;
+  }
+
+  private is(value: string, token = this.current): boolean {
+    if (token.kind === "symbol") return token.text === value;
+    return token.kind === "word" && token.text.toUpperCase() === value;
+  }
+
+  private accept(value: string): boolean {
+    if (!this.is(value)) return false;
+    this.index++;
+    return true;
+  }
+
+  private expect(value: string): Token {
+    if (!this.is(value)) this.fail(`Oczekiwano „${value}”`);
+    return this.advance();
+  }
+
+  private fail(expected: string): never {
+    const token = this.current;
+    const hint = NOT_YET[token.text.toUpperCase()];
+    if (hint && (token.kind === "word" || token.kind === "symbol")) {
+      throw new SqlError(hint, token);
+    }
+    const found = token.kind === "end" ? "koniec zapytania" : `„${token.text}”`;
+    throw new SqlError(`${expected}, a jest ${found}.`, token);
+  }
+
+  private isName(token = this.current): boolean {
+    if (token.kind === "identifier") return true;
+    return token.kind === "word" && !RESERVED.has(token.text.toUpperCase());
+  }
+
+  private name(what: string): Token {
+    if (!this.isName()) this.fail(`Oczekiwano ${what}`);
+    return this.advance();
+  }
+
+  private alias(): string | null {
+    if (this.accept("AS")) {
+      if (this.current.kind === "string") return this.advance().text;
+      return this.name("aliasu po AS").text;
+    }
+    return this.isName() ? this.advance().text : null;
+  }
+
+  query(): Query {
+    if (!this.is("SELECT")) {
+      throw new SqlError("Zapytanie musi zaczynać się od SELECT.", this.current);
+    }
+    this.advance();
+
+    const items = [this.selectItem()];
+    while (this.accept(",")) items.push(this.selectItem());
+
+    this.expect("FROM");
+    const table = this.name("nazwy tabeli");
+    const alias = this.alias();
+    const from = {
+      table: table.text,
+      alias,
+      span: { start: table.start, end: this.previousEnd },
+    };
+
+    const where = this.accept("WHERE") ? this.expression() : null;
+
+    this.accept(";");
+    if (this.current.kind !== "end") {
+      if (this.is(",") && this.tokens[this.index - 1]?.kind === "number") {
+        throw new SqlError("W SQL część dziesiętną oddziela kropka, nie przecinek.", this.current);
+      }
+      this.fail("Oczekiwano końca zapytania");
+    }
+    return { items, from, where };
+  }
+
+  private selectItem(): SelectItem {
+    const token = this.current;
+    if (this.accept("*")) return { kind: "star", table: null, span: token };
+    if (this.isName() && this.is(".", this.peek(1)) && this.is("*", this.peek(2))) {
+      this.index += 3;
+      return {
+        kind: "star",
+        table: token.text,
+        span: { start: token.start, end: this.previousEnd },
+      };
+    }
+    return { kind: "expression", expression: this.expression(), alias: this.alias() };
+  }
+
+  private spanFrom(start: number): Span {
+    return { start, end: this.previousEnd };
+  }
+
+  private binary(operator: BinaryOperator, left: Expression, right: Expression): Expression {
+    const span = { start: left.span.start, end: right.span.end };
+    return { kind: "binary", operator, left, right, span };
+  }
+
+  private expression(): Expression {
+    let left = this.xorExpression();
+    for (;;) {
+      if (this.is("||")) {
+        throw new SqlError(
+          "Operator || nie jest obsługiwany. Użyj OR (w MySQL || nie łączy tekstów).",
+          this.current,
+        );
+      }
+      if (!this.accept("OR")) return left;
+      left = this.binary("OR", left, this.xorExpression());
+    }
+  }
+
+  private xorExpression(): Expression {
+    let left = this.andExpression();
+    while (this.accept("XOR")) left = this.binary("XOR", left, this.andExpression());
+    return left;
+  }
+
+  private andExpression(): Expression {
+    let left = this.notExpression();
+    while (this.accept("AND") || this.accept("&&")) {
+      left = this.binary("AND", left, this.notExpression());
+    }
+    return left;
+  }
+
+  private notExpression(): Expression {
+    const { start } = this.current;
+    if (!this.accept("NOT")) return this.predicate();
+    const operand = this.notExpression();
+    return { kind: "unary", operator: "NOT", operand, span: this.spanFrom(start) };
+  }
+
+  private predicate(): Expression {
+    let left = this.additive();
+    for (;;) {
+      const operator = this.current.kind === "symbol" ? COMPARISONS[this.current.text] : undefined;
+      if (operator) {
+        this.advance();
+        left = this.binary(operator, left, this.additive());
+        continue;
+      }
+
+      const { start } = left.span;
+      if (this.accept("IS")) {
+        const negated = this.accept("NOT");
+        this.expect("NULL");
+        left = { kind: "isNull", operand: left, negated, span: this.spanFrom(start) };
+        continue;
+      }
+
+      const negated =
+        this.is("NOT") && ["IN", "BETWEEN", "LIKE"].some((word) => this.is(word, this.peek(1)));
+      if (negated) this.advance();
+
+      if (this.accept("IN")) {
+        this.expect("(");
+        this.rejectSubquery();
+        const list = [this.expression()];
+        while (this.accept(",")) list.push(this.expression());
+        this.expect(")");
+        left = { kind: "in", operand: left, list, negated, span: this.spanFrom(start) };
+      } else if (this.accept("BETWEEN")) {
+        const low = this.additive();
+        this.expect("AND");
+        const high = this.additive();
+        left = { kind: "between", operand: left, low, high, negated, span: this.spanFrom(start) };
+      } else if (this.accept("LIKE")) {
+        const pattern = this.additive();
+        left = { kind: "like", operand: left, pattern, negated, span: this.spanFrom(start) };
+      } else {
+        return left;
+      }
+    }
+  }
+
+  private additive(): Expression {
+    let left = this.term();
+    for (;;) {
+      if (this.accept("+")) left = this.binary("+", left, this.term());
+      else if (this.accept("-")) left = this.binary("-", left, this.term());
+      else return left;
+    }
+  }
+
+  private term(): Expression {
+    let left = this.unary();
+    for (;;) {
+      if (this.accept("*")) left = this.binary("*", left, this.unary());
+      else if (this.accept("/")) left = this.binary("/", left, this.unary());
+      else if (this.accept("DIV")) left = this.binary("DIV", left, this.unary());
+      else if (this.accept("%") || this.accept("MOD")) {
+        left = this.binary("MOD", left, this.unary());
+      } else return left;
+    }
+  }
+
+  private unary(): Expression {
+    const { start } = this.current;
+    if (this.accept("+")) return this.unary();
+    if (!this.accept("-")) return this.primary();
+    const operand = this.unary();
+    return { kind: "unary", operator: "-", operand, span: this.spanFrom(start) };
+  }
+
+  private rejectSubquery(): void {
+    if (this.is("SELECT")) {
+      throw new SqlError("Podzapytania pojawią się w etapie 6.", this.current);
+    }
+  }
+
+  private primary(): Expression {
+    const token = this.current;
+    const span = { start: token.start, end: token.end };
+
+    if (token.kind === "number") {
+      this.advance();
+      return { kind: "literal", value: Number(token.text), span };
+    }
+    if (token.kind === "string") {
+      this.advance();
+      return { kind: "literal", value: token.text, span };
+    }
+    if (this.accept("NULL")) return { kind: "literal", value: null, span };
+    if (this.accept("TRUE")) return { kind: "literal", value: 1, span };
+    if (this.accept("FALSE")) return { kind: "literal", value: 0, span };
+
+    if (this.accept("(")) {
+      this.rejectSubquery();
+      const inner = this.expression();
+      this.expect(")");
+      return { ...inner, span: this.spanFrom(token.start) };
+    }
+
+    if (this.is("EXISTS")) {
+      throw new SqlError("Podzapytania pojawią się w etapie 6.", token);
+    }
+    if (this.is("(", this.peek(1)) && (this.isName() || this.is("LEFT") || this.is("RIGHT"))) {
+      throw new SqlError(`Funkcje, np. ${token.text}(), nie są jeszcze obsługiwane.`, token);
+    }
+
+    const first = this.name("wartości lub nazwy kolumny");
+    if (!this.accept(".")) return { kind: "column", table: null, name: first.text, span };
+    const second = this.name("nazwy kolumny po kropce");
+    return {
+      kind: "column",
+      table: first.text,
+      name: second.text,
+      span: this.spanFrom(span.start),
+    };
+  }
+}

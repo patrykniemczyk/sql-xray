@@ -1,0 +1,66 @@
+import { MySQL, sql } from "@codemirror/lang-sql";
+import { type Diagnostic, setDiagnostics } from "@codemirror/lint";
+import { Prec } from "@codemirror/state";
+import { EditorView, keymap } from "@codemirror/view";
+import { basicSetup } from "codemirror";
+import { useEffect, useRef } from "react";
+
+interface Props {
+  value: string;
+  diagnostics: Diagnostic[];
+  onChange(value: string): void;
+  onRun(): void;
+}
+
+export function SqlEditor({ value, diagnostics, onChange, onRun }: Props) {
+  const host = useRef<HTMLDivElement>(null);
+  const view = useRef<EditorView>(null);
+  // The editor is created once, so its listeners must reach the latest callbacks.
+  const callbacks = useRef({ onChange, onRun });
+  callbacks.current = { onChange, onRun };
+  const initialValue = useRef(value);
+
+  useEffect(() => {
+    if (!host.current) return;
+    const editor = new EditorView({
+      parent: host.current,
+      doc: initialValue.current,
+      extensions: [
+        Prec.highest(
+          keymap.of([
+            {
+              key: "Mod-Enter",
+              run: () => {
+                callbacks.current.onRun();
+                return true;
+              },
+            },
+          ]),
+        ),
+        basicSetup,
+        sql({ dialect: MySQL }),
+        EditorView.lineWrapping,
+        EditorView.contentAttributes.of({ "aria-label": "Zapytanie SQL" }),
+        EditorView.updateListener.of((update) => {
+          if (update.docChanged) callbacks.current.onChange(update.state.doc.toString());
+        }),
+      ],
+    });
+    view.current = editor;
+    return () => editor.destroy();
+  }, []);
+
+  useEffect(() => {
+    const editor = view.current;
+    if (editor && editor.state.doc.toString() !== value) {
+      editor.dispatch({ changes: { from: 0, to: editor.state.doc.length, insert: value } });
+    }
+  }, [value]);
+
+  useEffect(() => {
+    const editor = view.current;
+    if (editor) editor.dispatch(setDiagnostics(editor.state, diagnostics));
+  }, [diagnostics]);
+
+  return <div className="editor" ref={host} />;
+}
