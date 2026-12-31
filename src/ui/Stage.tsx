@@ -10,13 +10,14 @@ interface StageProps {
   title: string;
   summary: string;
   children: ReactNode;
+  closed?: boolean;
 }
 
-export function Stage({ title, summary, children }: StageProps) {
+export function Stage({ title, summary, children, closed }: StageProps) {
   const [, step, name = title] = title.match(/^(\d+)\. (.*)$/) ?? [];
   return (
     <section className={step ? "card stage" : "card stage final"} aria-label={title}>
-      <details open>
+      <details open={!closed}>
         <summary>
           <span className="step" aria-hidden="true">
             {step ?? "✓"}

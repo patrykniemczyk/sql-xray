@@ -1,12 +1,16 @@
-import { Fragment } from "react";
+import { Fragment, useState } from "react";
 import type { FromStage, QueryResult, SelectStage } from "../engine/execute";
+import { ValueCell } from "./cells";
 import { FilterView } from "./FilterView";
 import { GroupView } from "./GroupView";
 import { JoinView } from "./JoinView";
 import { DistinctView, LimitView, OrderView, ResultView } from "./OrderViews";
 import { format, Stage, Table } from "./Stage";
+import { Nested, SubqueryList, useRuns } from "./Subqueries";
+import { usePaged } from "./usePaged";
 
-export function Stages({ result }: { result: QueryResult }) {
+/** `nested` marks the stages of a subquery. */
+export function Stages({ result, nested }: { result: QueryResult; nested?: boolean }) {
   const { from, joins, where, group, having, select, distinct, order, limit } = result;
   // Stages are numbered in the order in which the query is carried out.
   const whereStep = 2 + joins.length;
@@ -32,7 +36,7 @@ export function Stages({ result }: { result: QueryResult }) {
 
   return (
     <>
-      <p className="pipeline" data-testid="pipeline">
+      <p className="pipeline" data-testid={nested ? undefined : "pipeline"}>
         {pipeline.map((part, index) => (
           // biome-ignore lint/suspicious/noArrayIndexKey: steps never reorder
           <Fragment key={index}>
@@ -41,7 +45,7 @@ export function Stages({ result }: { result: QueryResult }) {
           </Fragment>
         ))}
       </p>
-      <FromView stage={from} />
+      <FromView stage={from} closed={nested} />
       {joins.map((join, index) => (
         // biome-ignore lint/suspicious/noArrayIndexKey: steps never reorder
         <JoinView key={index} stage={join} step={2 + index} />
@@ -58,28 +62,53 @@ export function Stages({ result }: { result: QueryResult }) {
   );
 }
 
-const describe = ({ name, alias }: FromStage["tables"][number]) =>
-  alias ? `${name} (alias ${alias})` : name;
+type FromTable = FromStage["tables"][number];
 
-function FromView({ stage }: { stage: FromStage }) {
+const describe = ({ name, alias, derived }: FromTable) =>
+  derived ? `${name} (z podzapytania)` : alias ? `${name} (alias ${alias})` : name;
+
+/** A table made by a subquery can show how it was made. */
+function Derived({ name, derived }: { name: string; derived: NonNullable<FromTable["derived"]> }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <p>
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-label={`Prześwietl podzapytanie ${name}`}
+          onClick={() => setOpen(!open)}
+        >
+          prześwietl podzapytanie
+        </button>
+      </p>
+      {open && <Nested title={`Etapy: ${name}`} {...derived} />}
+    </>
+  );
+}
+
+function FromView({ stage, closed }: { stage: FromStage; closed: boolean | undefined }) {
   const [only, ...others] = stage.tables;
   if (only && others.length === 0) {
     return (
       <Stage
         title="1. FROM"
         summary={`tabela ${describe(only)}, wierszy: ${format(only.rows.length)}`}
+        closed={closed ?? false}
       >
+        {only.derived && <Derived name={only.name} derived={only.derived} />}
         <Table columns={only.columns} rows={only.rows} />
       </Stage>
     );
   }
   return (
-    <Stage title="1. FROM" summary={`tabele: ${stage.tables.length}`}>
+    <Stage title="1. FROM" summary={`tabele: ${stage.tables.length}`} closed={closed ?? false}>
       {stage.tables.map((table) => (
         <div key={table.alias ?? table.name}>
           <h3>
             {describe(table)}, wierszy: {format(table.rows.length)}
           </h3>
+          {table.derived && <Derived name={table.name} derived={table.derived} />}
           <Table columns={table.columns} rows={table.rows} />
         </div>
       ))}
@@ -89,9 +118,45 @@ function FromView({ stage }: { stage: FromStage }) {
 
 function SelectView({ stage, step, last }: { stage: SelectStage; step: number; last: boolean }) {
   const count = `wierszy: ${format(stage.rows.length)}`;
+  const { visible, first, pager } = usePaged(stage.rows);
+  const runs = useRuns(stage.subqueries);
+  const { runsAt } = stage;
   return (
     <Stage title={`${step}. SELECT`} summary={last ? `wynik, ${count}` : count}>
-      <Table columns={stage.columns} rows={stage.rows} />
+      <SubqueryList infos={stage.subqueries} />
+      {runsAt ? (
+        <>
+          {pager}
+          <div className="scroll">
+            <table>
+              <thead>
+                <tr>
+                  {runs.headers}
+                  {stage.columns.map((column, index) => (
+                    // biome-ignore lint/suspicious/noArrayIndexKey: names may repeat
+                    <th key={index}>{column}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {visible.map((row, rowIndex) => (
+                  // biome-ignore lint/suspicious/noArrayIndexKey: rows never reorder
+                  <tr key={first + rowIndex}>
+                    {runs.cells(first + rowIndex, runsAt(first + rowIndex), false)}
+                    {row.map((value, index) => (
+                      // biome-ignore lint/suspicious/noArrayIndexKey: columns never reorder
+                      <ValueCell key={index} value={value} />
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {runs.panel}
+        </>
+      ) : (
+        <Table columns={stage.columns} rows={stage.rows} />
+      )}
     </Stage>
   );
 }

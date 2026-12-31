@@ -84,6 +84,8 @@ export interface FilterStage {
   /** Parts of the condition that are not joined by AND, OR, XOR or NOT. */
   atoms: string[];
   columns: string[];
+  /** Number of the first columns that tell what is judged: condition columns or group keys. */
+  conditionColumns: number;
   total: number;
   kept: number;
   /** Not counted when there are too many rows to check all of them. */

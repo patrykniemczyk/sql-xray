@@ -345,6 +345,7 @@ function filter(
       kind: "where",
       ...describeCondition(sql, expression),
       columns: order.map((column) => names[column] as string),
+      conditionColumns: used.size,
       total: productSize(factors),
       kept: kept.length,
       unknown: partial ? null : unknown,

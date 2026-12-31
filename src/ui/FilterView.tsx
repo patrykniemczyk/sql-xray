@@ -1,8 +1,9 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import type { FilterStage } from "../engine/execute";
 import { TruthCell, ValueCell } from "./cells";
 import { GroupRows, groupTitle, useGroupRows } from "./groupRows";
 import { format, Stage } from "./Stage";
+import { abbreviate, SubqueryList, useRuns } from "./Subqueries";
 import { usePaged } from "./usePaged";
 
 const FILTERS = [
@@ -28,7 +29,11 @@ export function FilterView({ stage, step, by = [] }: Props) {
   const rows = { all: allRows ?? keptRows, kept: keptRows, rejected: rejectedRows }[filter];
   const { visible, first, pager } = usePaged(rows);
   const { open, close, button } = useGroupRows();
-  const { memberColumns } = stage;
+  const { memberColumns, conditionColumns } = stage;
+  const each = memberColumns ? "grupy" : "wiersza";
+  const runs = useRuns(stage.subqueries, each);
+  // A subquery has stages of its own, whose filters must not join this group of radios.
+  const radios = useId();
   const clause = stage.kind === "where" ? "WHERE" : "HAVING";
   const unknownText = unknown === null ? "" : ` (w tym UNKNOWN: ${format(unknown)})`;
 
@@ -60,17 +65,19 @@ export function FilterView({ stage, step, by = [] }: Props) {
           {format(rejectedRows.length)} odrzuconych.
         </p>
       )}
+      <SubqueryList infos={stage.subqueries} each={each} />
       <fieldset className="segmented">
         <legend className="sr-only">{memberColumns ? "Pokaż grupy" : "Pokaż wiersze"}</legend>
         {FILTERS.filter((option) => allRows || option.id !== "all").map((option) => (
           <label key={option.id}>
             <input
               type="radio"
-              name={`${stage.kind}-filter`}
+              name={radios}
               checked={filter === option.id}
               onChange={() => {
                 setFilter(option.id);
                 close();
+                runs.close();
               }}
             />
             {option.label}
@@ -88,10 +95,15 @@ export function FilterView({ stage, step, by = [] }: Props) {
                 stage.atoms.map((atom, index) => (
                   // biome-ignore lint/suspicious/noArrayIndexKey: atoms may repeat
                   <th key={index} className="atom">
-                    <code>{atom}</code>
+                    <code>{abbreviate(atom, stage.subqueries)}</code>
                   </th>
                 ))}
-              {stage.columns.map((column, index) => (
+              {stage.columns.slice(0, conditionColumns).map((column, index) => (
+                // biome-ignore lint/suspicious/noArrayIndexKey: names may repeat, order is fixed
+                <th key={index}>{column}</th>
+              ))}
+              {runs.headers}
+              {stage.columns.slice(conditionColumns).map((column, index) => (
                 // biome-ignore lint/suspicious/noArrayIndexKey: names may repeat, order is fixed
                 <th key={index}>{column}</th>
               ))}
@@ -113,7 +125,12 @@ export function FilterView({ stage, step, by = [] }: Props) {
                     // biome-ignore lint/suspicious/noArrayIndexKey: atoms never reorder
                     <TruthCell key={index} truth={truth} />
                   ))}
-                {row.values.map((value, index) => (
+                {row.values.slice(0, conditionColumns).map((value, index) => (
+                  // biome-ignore lint/suspicious/noArrayIndexKey: columns never reorder
+                  <ValueCell key={index} value={value} />
+                ))}
+                {row.runs && runs.cells(first + rowIndex, row.runs, true)}
+                {row.values.slice(conditionColumns).map((value, index) => (
                   // biome-ignore lint/suspicious/noArrayIndexKey: columns never reorder
                   <ValueCell key={index} value={value} />
                 ))}
@@ -123,6 +140,7 @@ export function FilterView({ stage, step, by = [] }: Props) {
         </table>
       </div>
       {open && memberColumns && <GroupRows group={open} columns={memberColumns} />}
+      {runs.panel}
     </Stage>
   );
 }

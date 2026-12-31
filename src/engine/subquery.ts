@@ -188,7 +188,8 @@ export class Subqueries {
           };
         };
         const info: SubqueryInfo = {
-          text: this.textOf(node),
+          // The left side of IN is not a part of the subquery.
+          text: node.kind === "inQuery" ? `(${this.textOf(node.query)})` : this.textOf(node),
           kind: prepared.kind,
           uses: first.map((i) => names[i] as string),
           once: prepared.refs.length === 0 ? runOf([]) : null,
@@ -207,7 +208,7 @@ export class Subqueries {
     };
   }
 
-  private textOf = (node: Expression) => this.sql.slice(node.span.start, node.span.end);
+  private textOf = ({ span }: { span: Span }) => this.sql.slice(span.start, span.end);
 
   private prepare(node: SubqueryNode, resolve: ColumnResolver): Prepared {
     const known = this.prepared.get(node.query.span.start);

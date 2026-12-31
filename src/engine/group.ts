@@ -168,6 +168,7 @@ function judge(
       kind: "having",
       ...describeCondition(sql, having),
       columns: shown.columns,
+      conditionColumns: 0,
       total: count,
       kept: kept.length,
       unknown,
@@ -437,7 +438,10 @@ export function runSelect(
         tracedHaving(),
       )
     : null;
-  if (filtered) filtered.stage.memberColumns = memberColumns;
+  if (filtered) {
+    filtered.stage.memberColumns = memberColumns;
+    filtered.stage.conditionColumns = query.groupBy.length;
+  }
 
   const passed = filtered?.kept ?? [...groups.keys()];
   const inputAt = (index: number) => groupRow(passed[index] as number);

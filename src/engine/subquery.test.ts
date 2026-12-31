@@ -204,6 +204,8 @@ describe("subquery traces", () => {
     );
 
     expect(result.having?.subqueries).toMatchObject([{ kind: "exists", uses: ["z.klient"] }]);
+    // The group keys come before the columns of the subqueries.
+    expect(result.having?.conditionColumns).toBe(1);
     expect(result.having?.allRows?.at(1).runs?.[0]?.count).toBe(1);
     expect(result.select.subqueries).toMatchObject([{ kind: "value", uses: ["z.klient"] }]);
     expect(result.select.runsAt?.(1)[0]?.values.at(0)).toBe("Lis");

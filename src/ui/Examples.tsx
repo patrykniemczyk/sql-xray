@@ -70,6 +70,31 @@ const GROUPS = [
     ],
   },
   {
+    topic: "Podzapytania",
+    examples: [
+      {
+        label: "Powyżej średniej",
+        sql: "SELECT imie, nazwisko, srednia\nFROM uczniowie\nWHERE srednia > (SELECT AVG(srednia) FROM uczniowie);",
+      },
+      {
+        label: "Lepsi niż ich klasa",
+        sql: "SELECT imie, klasa, srednia\nFROM uczniowie AS u\nWHERE srednia > (SELECT AVG(srednia)\n                 FROM uczniowie\n                 WHERE klasa = u.klasa);",
+      },
+      {
+        label: "NOT EXISTS",
+        sql: "SELECT imie, nazwisko\nFROM uczniowie AS u\nWHERE NOT EXISTS (SELECT *\n                  FROM wypozyczenia\n                  WHERE id_ucznia = u.id);",
+      },
+      {
+        label: "Tabela z podzapytania",
+        sql: "SELECT MAX(ile) AS rekord\nFROM (SELECT id_ucznia, COUNT(*) AS ile\n      FROM wypozyczenia\n      GROUP BY id_ucznia) AS t;",
+      },
+      {
+        label: "Pułapka: NOT IN i NULL",
+        sql: "SELECT imie, nazwisko\nFROM uczniowie\nWHERE id NOT IN (SELECT id_ucznia FROM wypozyczenia);",
+      },
+    ],
+  },
+  {
     topic: "DISTINCT, ORDER BY, LIMIT",
     examples: [
       {
