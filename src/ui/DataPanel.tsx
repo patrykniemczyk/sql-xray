@@ -1,6 +1,8 @@
-import type { ChangeEvent } from "react";
+import { type ChangeEvent, useState } from "react";
+import { list } from "../engine/list";
 import { quoteName } from "../engine/parser";
-import type { Database } from "../engine/types";
+import type { Database, Table as DataTable } from "../engine/types";
+import { format, Table } from "./Stage";
 
 interface Props {
   database: Database;
@@ -28,35 +30,57 @@ export function DataPanel({ database, isSample, problem, onChoose, onRemove }: P
         </p>
       )}
 
-      <details className="schema" open={!isSample}>
-        <summary>Dostępne tabele ({isSample ? "dane przykładowe" : "Twoje dane"})</summary>
-        <ul className="tables">
-          {database.map((table) => (
-            <li key={table.name}>
-              <div className="table-head">
-                <code>{quoteName(table.name)}</code>
-                <span className="note">wierszy: {table.rows.length}</span>
-                {!isSample && (
-                  <button
-                    type="button"
-                    aria-label={`Usuń ${table.name}`}
-                    onClick={() => onRemove(table.name)}
-                  >
-                    Usuń
-                  </button>
-                )}
-              </div>
-              <ul className="columns">
-                {table.columns.map((column) => (
-                  <li key={column.name}>
-                    <code>{quoteName(column.name)}</code> <span>{column.type}</span>
-                  </li>
-                ))}
-              </ul>
-            </li>
-          ))}
-        </ul>
-      </details>
+      <h3>Tabele: {isSample ? "dane przykładowe" : "Twoje dane"}</h3>
+      <ul className="tables">
+        {database.map((table) => (
+          <TableEntry
+            key={table.name}
+            table={table}
+            onRemove={isSample ? undefined : () => onRemove(table.name)}
+          />
+        ))}
+      </ul>
     </section>
+  );
+}
+
+function TableEntry({ table, onRemove }: { table: DataTable; onRemove: (() => void) | undefined }) {
+  const [open, setOpen] = useState(false);
+  const { name, columns, rows } = table;
+  return (
+    <li>
+      <div className="table-head">
+        <code>{quoteName(name)}</code>
+        <span className="note">wierszy: {format(rows.length)}</span>
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-label={`Podgląd tabeli ${name}`}
+          onClick={() => setOpen(!open)}
+        >
+          {open ? "ukryj" : "podgląd"}
+        </button>
+        {onRemove && (
+          <button type="button" aria-label={`Usuń ${name}`} onClick={onRemove}>
+            Usuń
+          </button>
+        )}
+      </div>
+      <ul className="columns">
+        {columns.map((column) => (
+          <li key={column.name}>
+            <code>{quoteName(column.name)}</code> <span>{column.type}</span>
+          </li>
+        ))}
+      </ul>
+      {open && (
+        <div className="preview">
+          <Table
+            columns={columns.map((column) => column.name)}
+            rows={list(rows.length, (index) => rows[index] ?? [])}
+          />
+        </div>
+      )}
+    </li>
   );
 }

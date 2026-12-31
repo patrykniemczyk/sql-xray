@@ -120,8 +120,10 @@ interface Props {
 
 export function Examples({ current, onPick }: Props) {
   return (
-    <section className="card" aria-label="Przykłady">
-      <h2 className="card-title">Przykłady</h2>
+    <details className="card examples">
+      <summary>
+        <h2 className="card-title">Przykłady</h2>
+      </summary>
       {GROUPS.map(({ topic, examples }) => (
         <div className="example-group" key={topic}>
           <h3>{topic}</h3>
@@ -151,6 +153,6 @@ export function Examples({ current, onPick }: Props) {
           </div>
         </div>
       ))}
-    </section>
+    </details>
   );
 }

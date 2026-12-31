@@ -55,6 +55,7 @@ export function App() {
   const files = useFileQueue();
   const [split, setSplit] = useState(HALF);
   const results = useRef<HTMLDivElement>(null);
+  const side = useRef<HTMLDivElement>(null);
 
   const run = (query: string) => {
     setSql(query);
@@ -62,6 +63,12 @@ export function App() {
     // The side panel stays on screen, so the results may be scrolled far down.
     const top = results.current?.getBoundingClientRect().top ?? 0;
     if (top < 0) results.current?.scrollIntoView();
+  };
+
+  const pick = (query: string) => {
+    run(query);
+    // The examples are at the bottom of the panel, and the query they set is at its top.
+    side.current?.scrollTo({ top: 0 });
   };
 
   const addTable = (table: Table) => {
@@ -87,7 +94,7 @@ export function App() {
       </header>
 
       <main className="layout" style={{ "--split": split } as CSSProperties}>
-        <div className="side">
+        <div className="side" ref={side}>
           <section className="card" aria-label="Zapytanie">
             <SqlEditor
               value={sql}
@@ -106,8 +113,6 @@ export function App() {
             {stale && <p className="note">Wynik pokazuje poprzednią wersję zapytania.</p>}
           </section>
 
-          {isSample && <Examples current={executed} onPick={run} />}
-
           <DataPanel
             database={database}
             isSample={isSample}
@@ -115,6 +120,8 @@ export function App() {
             onChoose={files.choose}
             onRemove={removeTable}
           />
+
+          {isSample && <Examples current={executed} onPick={pick} />}
         </div>
 
         <Splitter value={split} onChange={setSplit} />

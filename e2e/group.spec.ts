@@ -1,6 +1,5 @@
-import { expect, type Page, test } from "@playwright/test";
-
-const example = (page: Page, name: string) => page.getByRole("button", { name }).click();
+import { expect, test } from "@playwright/test";
+import { pickExample as example } from "./helpers";
 
 test.beforeEach(async ({ page }) => {
   await page.goto("/");

@@ -1,5 +1,6 @@
 import { useId, useState } from "react";
 import type { FilterStage } from "../engine/execute";
+import { list } from "../engine/list";
 import { TruthCell, ValueCell } from "./cells";
 import { GroupRows, groupTitle, useGroupRows } from "./groupRows";
 import { format, Stage } from "./Stage";
@@ -26,7 +27,12 @@ export function FilterView({ stage, step, by = [] }: Props) {
   const rejected = total - kept;
   // With a single atom equal to the whole condition, its column would repeat the verdict.
   const showAtoms = stage.atoms.length > 1 || stage.atoms[0] !== stage.condition;
-  const rows = { all: allRows ?? keptRows, kept: keptRows, rejected: rejectedRows }[filter];
+  const [tableOrder, setTableOrder] = useState(false);
+  const passedFirst = list(total, (index) =>
+    index < kept ? keptRows.at(index) : rejectedRows.at(index - kept),
+  );
+  const all = allRows && !tableOrder ? passedFirst : (allRows ?? keptRows);
+  const rows = { all, kept: keptRows, rejected: rejectedRows }[filter];
   const { visible, first, pager } = usePaged(rows);
   const { open, close, button } = useGroupRows();
   const { memberColumns, conditionColumns } = stage;
@@ -84,9 +90,23 @@ export function FilterView({ stage, step, by = [] }: Props) {
           </label>
         ))}
       </fieldset>
+      {filter === "all" && (
+        <label className="order-toggle">
+          <input
+            type="checkbox"
+            checked={tableOrder}
+            onChange={() => {
+              setTableOrder(!tableOrder);
+              close();
+              runs.close();
+            }}
+          />
+          w kolejności z tabeli
+        </label>
+      )}
       {pager}
       <div className="scroll">
-        <table>
+        <table className={filter === "all" && !tableOrder ? "passed-first" : undefined}>
           <thead>
             <tr>
               {memberColumns && <th>wiersze</th>}

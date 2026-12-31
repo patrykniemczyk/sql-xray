@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { pickExample } from "./helpers";
 
 test("keeps the query on screen while the results scroll", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
@@ -7,7 +8,7 @@ test("keeps the query on screen while the results scroll", async ({ page }) => {
   await page.mouse.wheel(0, 4000);
   await expect(page.getByRole("textbox", { name: "Zapytanie SQL" })).toBeInViewport();
 
-  await page.getByRole("button", { name: "Pułapka: grupa NULL" }).click();
+  await pickExample(page, "Pułapka: grupa NULL");
   await expect(page.getByRole("status")).toContainText("data_zwrotu IS NOT NULL");
   await expect(page.getByRole("status")).toBeInViewport();
 });

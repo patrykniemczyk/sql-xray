@@ -1,11 +1,12 @@
 import { expect, test } from "@playwright/test";
+import { pickExample } from "./helpers";
 
 test.beforeEach(async ({ page }) => {
   await page.goto("/");
 });
 
 test("shows what a correlated subquery returned and opens its stages", async ({ page }) => {
-  await page.getByRole("button", { name: "Lepsi niż ich klasa" }).click();
+  await pickExample(page, "Lepsi niż ich klasa");
 
   const where = page.getByRole("region", { name: "2. WHERE" });
   await expect(where.locator("tbody tr")).toHaveCount(12);
@@ -23,7 +24,7 @@ test("shows what a correlated subquery returned and opens its stages", async ({ 
 });
 
 test("warns about NOT IN with NULL and shows the list once", async ({ page }) => {
-  await page.getByRole("button", { name: "Pułapka: NOT IN i NULL" }).click();
+  await pickExample(page, "Pułapka: NOT IN i NULL");
 
   await expect(page.getByRole("status")).toContainText("NOT EXISTS");
   await expect(page.getByTestId("pipeline")).toHaveText("FROM: 12 → WHERE: 0 → SELECT: 0");
@@ -34,7 +35,7 @@ test("warns about NOT IN with NULL and shows the list once", async ({ page }) =>
 });
 
 test("opens the subquery that makes a table", async ({ page }) => {
-  await page.getByRole("button", { name: "Tabela z podzapytania" }).click();
+  await pickExample(page, "Tabela z podzapytania");
 
   await page.getByRole("button", { name: "Prześwietl podzapytanie t" }).click();
   const opened = page.getByRole("region", { name: "Etapy: t" });

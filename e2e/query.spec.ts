@@ -1,4 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
+import { pickExample } from "./helpers";
 
 async function runTyped(page: Page, sql: string) {
   await page.getByRole("textbox", { name: "Zapytanie SQL" }).fill(sql);
@@ -19,7 +20,7 @@ test("shows every stage with the rejected rows", async ({ page }) => {
 });
 
 test("warns about = NULL and marks rows as UNKNOWN", async ({ page }) => {
-  await page.getByRole("button", { name: "Pułapka: = NULL" }).click();
+  await pickExample(page, "Pułapka: = NULL");
 
   await expect(page.getByRole("status")).toContainText("IS NULL");
   await expect(page.locator(".truth-unknown")).toHaveCount(12);
