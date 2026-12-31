@@ -1,6 +1,7 @@
 import { containsAggregate, type Expression, type Query } from "./ast";
 import type { ColumnResolver, StaticType } from "./compile";
 import type { Source } from "./relation";
+import type { Subqueries } from "./subquery";
 import { type Span, SqlError } from "./types";
 
 export const sameName = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
@@ -24,11 +25,12 @@ export interface Scope {
   query: Query;
   /** Table of every resolved column reference. */
   references: Map<Span, number>;
+  subqueries: Subqueries;
 }
 
 /** Resolves columns among the tables `first` to `end`. */
 export function resolver(
-  { sources, query, references }: Scope,
+  { sources, query, references, subqueries }: Scope,
   clause: "SELECT" | "WHERE" | "ON",
   first = 0,
   end = sources.length,
@@ -38,7 +40,7 @@ export function resolver(
   const hasColumn = (source: Source, name: string) =>
     source.columns.some((column) => sameName(column.name, name));
 
-  return (requested, name, span) => {
+  const resolve: ColumnResolver = (requested, name, span) => {
     let candidates = visible;
     if (requested !== null) {
       candidates = visible.filter((source) => sameName(source.qualifier, requested));
@@ -99,4 +101,6 @@ export function resolver(
       .join(", ");
     throw new SqlError(`Nie ma kolumny „${name}” ${where}. Dostępne kolumny: ${available}.`, span);
   };
+  resolve.subquery = (node) => subqueries.compile(node, resolve);
+  return resolve;
 }

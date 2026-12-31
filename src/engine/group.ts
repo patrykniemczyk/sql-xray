@@ -29,6 +29,7 @@ import { type Finished, finishQuery, type Output, planOrder } from "./order";
 import type { Pitfall } from "./pitfalls";
 import { load, type Relation } from "./relation";
 import { headers, resolver, type Scope, sameName, textOf } from "./scope";
+import type { Subqueries } from "./subquery";
 import type { FilterRow, FilterStage, GroupStage, SelectStage } from "./trace";
 import { type Span, SqlError, type Value } from "./types";
 
@@ -117,6 +118,8 @@ function collectAggregates(sql: string, width: number, resolve: ColumnResolver) 
   return { slots, compileAggregate };
 }
 
+type Traced = ReturnType<Subqueries["trace"]>;
+
 interface Verdicts {
   stage: FilterStage;
   /** Indexes of the rows or groups that passed. */
@@ -131,6 +134,7 @@ function judge(
   count: number,
   rowAt: (index: number) => Value[],
   shown: { columns: string[]; row(index: number): Pick<FilterRow, "values" | "members"> },
+  traced: Traced,
 ): Verdicts {
   const whole = compileCondition(having);
   const atoms = atomsOf(having).map(compileCondition);
@@ -154,6 +158,7 @@ function judge(
         ...shown.row(index),
         verdict: toTruth(whole.evaluate(row)),
         atoms: atoms.map((atom) => toTruth(atom.evaluate(row))),
+        ...(traced.runsAt && { runs: traced.runsAt(row) }),
       };
     });
 
@@ -169,6 +174,7 @@ function judge(
       allRows: rows(null),
       keptRows: rows(kept),
       rejectedRows: rows(rejected),
+      subqueries: traced.infos,
     },
   };
 }
@@ -178,19 +184,24 @@ function selectStage(
   compiled: Compiled[],
   count: number,
   rowAt: (index: number) => Value[],
+  traced: Traced,
 ): SelectStage {
   // Rows are built on demand, so evaluation errors have to be found now.
   for (let index = 0; index < count; index++) {
     const row = rowAt(index);
     for (const output of compiled) output.evaluate(row);
   }
+  const { runsAt } = traced;
   return {
     kind: "select",
     columns: outputs.map((output) => output.name),
+    types: compiled.map((output) => output.type),
     rows: list(count, (index) => {
       const row = rowAt(index);
       return compiled.map((output) => output.evaluate(row));
     }),
+    subqueries: traced.infos,
+    runsAt: runsAt && ((index) => runsAt(rowAt(index))),
   };
 }
 
@@ -279,6 +290,12 @@ export function runSelect(
 
   if (having) checkHavingColumns(having, aliases, outputs, keys, resolve);
   const pitfalls = having ? rowConditions(sql, having, aliases) : [];
+  const tracedSelect = () =>
+    scope.subqueries.trace(
+      outputs.map((output) => output.expression),
+      resolve,
+    );
+  const tracedHaving = () => scope.subqueries.trace(condition ? [condition] : [], resolve);
 
   if (!grouped) {
     const compiled = outputs.map((output) => compile(output.expression, resolve));
@@ -291,12 +308,14 @@ export function runSelect(
           positions.length,
           (index) => rowAt(positions[index] as number),
           { columns: names, row: (index) => ({ values: rowAt(positions[index] as number) }) },
+          tracedHaving(),
         )
       : null;
     const passed = filtered?.kept;
     const inputAt = (index: number) =>
       rowAt(positions[passed ? (passed[index] as number) : index] as number);
-    const select = selectStage(outputs, compiled, passed?.length ?? positions.length, inputAt);
+    const count = passed?.length ?? positions.length;
+    const select = selectStage(outputs, compiled, count, inputAt, tracedSelect());
     const finished = finishQuery({
       query,
       select,
@@ -415,13 +434,14 @@ export function runSelect(
         groups.length,
         groupRow,
         { columns, row: shown },
+        tracedHaving(),
       )
     : null;
   if (filtered) filtered.stage.memberColumns = memberColumns;
 
   const passed = filtered?.kept ?? [...groups.keys()];
   const inputAt = (index: number) => groupRow(passed[index] as number);
-  const select = selectStage(outputs, compiled, passed.length, inputAt);
+  const select = selectStage(outputs, compiled, passed.length, inputAt, tracedSelect());
   const finished = finishQuery({
     query,
     select,

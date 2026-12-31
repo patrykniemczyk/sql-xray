@@ -19,15 +19,23 @@ export type Expression = { span: Span } & (
   | { kind: "in"; operand: Expression; list: Expression[]; negated: boolean }
   | { kind: "between"; operand: Expression; low: Expression; high: Expression; negated: boolean }
   | { kind: "like"; operand: Expression; pattern: Expression; negated: boolean }
+  /** A subquery used as a single value. */
+  | { kind: "subquery"; query: Query }
+  | { kind: "exists"; query: Query }
+  | { kind: "inQuery"; operand: Expression; query: Query; negated: boolean }
 );
+
+export type SubqueryNode = Extract<Expression, { query: Query }>;
 
 export type SelectItem =
   | { kind: "star"; table: string | null; span: Span }
   | { kind: "expression"; expression: Expression; alias: string | null };
 
 export interface TableRef {
+  /** The alias, when the table is a subquery. */
   table: string;
   alias: string | null;
+  query: Query | null;
   span: Span;
 }
 
@@ -66,13 +74,19 @@ export interface Query {
   having: Expression | null;
   orderBy: OrderItem[];
   limit: Limit | null;
+  span: Span;
 }
 
 export function children(expression: Expression): Expression[] {
   switch (expression.kind) {
     case "literal":
     case "column":
+    case "subquery":
+    case "exists":
+      // What is inside a subquery belongs to that query.
       return [];
+    case "inQuery":
+      return [expression.operand];
     case "call":
       return expression.args;
     case "aggregate":
@@ -95,6 +109,15 @@ export function containsAggregate(expression: Expression): boolean {
   return expression.kind === "aggregate" || children(expression).some(containsAggregate);
 }
 
+export const isSubquery = (expression: Expression): expression is SubqueryNode =>
+  "query" in expression;
+
+/** The subqueries of an expression, without those nested in other subqueries. */
+export function subqueriesIn(expression: Expression): SubqueryNode[] {
+  const nested = children(expression).flatMap(subqueriesIn);
+  return isSubquery(expression) ? [...nested, expression] : nested;
+}
+
 /** Replaces the names defined with AS by their expressions, except inside aggregates. */
 export function substitute(expression: Expression, aliases: Map<string, Expression>): Expression {
   if (expression.kind === "column" && expression.table === null) {
@@ -112,7 +135,11 @@ export function mapChildren(
   switch (expression.kind) {
     case "literal":
     case "column":
+    case "subquery":
+    case "exists":
       return expression;
+    case "inQuery":
+      return { ...expression, operand: map(expression.operand) };
     case "call":
       return { ...expression, args: expression.args.map(map) };
     case "aggregate":

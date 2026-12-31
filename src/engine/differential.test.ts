@@ -65,11 +65,55 @@ function condition(depth: number): string {
   ])();
 }
 
-test("agrees with SQLite on random conditions", () => {
+function open() {
   const sqlite = new DatabaseSync(":memory:");
   sqlite.exec("CREATE TABLE t (id INTEGER, a INTEGER, b INTEGER, s TEXT)");
   const insert = sqlite.prepare("INSERT INTO t VALUES (?, ?, ?, ?)");
   for (const row of rows) insert.run(...row);
+  return sqlite;
+}
+
+const column = () => pick(["a", "b", "s"]);
+
+/** A condition of the inner query; `o` is the row of the outer one. */
+const inner = () =>
+  pick([
+    "id > 100",
+    "id < 10",
+    "a IS NOT NULL",
+    "a = o.a",
+    "b > o.a",
+    "s = o.s AND id <> o.id",
+    "a = o.b AND b IS NOT NULL",
+  ]);
+
+function subquery(): string {
+  const value = column();
+  const not = pick(["", "NOT "]);
+  return pick([
+    () => `o.${value} ${not}IN (SELECT ${value} FROM t WHERE ${inner()})`,
+    () => `${not}EXISTS (SELECT 1 FROM t WHERE ${inner()})`,
+    () => {
+      const name = pick(["COUNT", "SUM", "MIN", "MAX"]);
+      return `o.a ${comparison()} (SELECT ${name}(b) FROM t WHERE ${inner()})`;
+    },
+    () => `o.id IN (SELECT id FROM t WHERE ${not}a IN (SELECT b FROM t WHERE ${inner()}))`,
+  ])();
+}
+
+test("agrees with SQLite on random subqueries", () => {
+  const sqlite = open();
+
+  for (let i = 0; i < 300; i++) {
+    const sql = `SELECT id FROM t o WHERE ${subquery()}`;
+    const expected = sqlite.prepare(`${sql} ORDER BY id`).all();
+    const actual = toArray(runQuery(sql, database).select.rows);
+    expect(actual, sql).toEqual(expected.map((row) => [row.id]));
+  }
+});
+
+test("agrees with SQLite on random conditions", () => {
+  const sqlite = open();
 
   for (let i = 0; i < 2000; i++) {
     const where = condition(3);

@@ -6,7 +6,7 @@ import { type List, list } from "./list";
 import { limitWithoutOrder, type Merged, orderOfMerged, tiesAtLimit } from "./order-pitfalls";
 import type { Pitfall } from "./pitfalls";
 import { sameName, textOf } from "./scope";
-import type { DistinctStage, LimitStage, OrderStage, SelectStage } from "./trace";
+import type { DistinctStage, LimitStage, OrderStage, QueryResult, SelectStage } from "./trace";
 import { type Span, SqlError, type Value } from "./types";
 
 export interface Output {
@@ -108,7 +108,7 @@ export interface Finished {
   distinct: DistinctStage | null;
   order: OrderStage | null;
   limit: LimitStage | null;
-  result: { columns: string[]; rows: List<Value[]> };
+  result: QueryResult["result"];
   /** Indexes of the rows of SELECT that made it into the result. */
   chosen: List<number>;
   pitfalls: Pitfall[];
@@ -246,6 +246,7 @@ export function finishQuery(input: Finishing): Finished {
     limit,
     result: {
       columns: select.columns,
+      types: select.types,
       rows: list(count, (index) => select.rows.at((all[first + index] as Entry).row)),
     },
     chosen: list(count, (index) => (all[first + index] as Entry).row),

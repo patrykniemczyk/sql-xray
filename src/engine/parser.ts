@@ -139,7 +139,37 @@ class Parser {
     if (!this.is("SELECT")) {
       throw new SqlError("Zapytanie musi zaczynać się od SELECT.", this.current);
     }
-    this.advance();
+    const query = this.select();
+
+    this.accept(";");
+    if (this.current.kind !== "end") {
+      if (this.is(",") && this.tokens[this.index - 1]?.kind === "number") {
+        throw new SqlError("W SQL część dziesiętną oddziela kropka, nie przecinek.", this.current);
+      }
+      const clause =
+        this.current.kind === "word" ? CLAUSES[this.current.text.toUpperCase()] : undefined;
+      if (clause) {
+        throw new SqlError(
+          `${clause} stoi w złym miejscu. Kolejność klauzul: WHERE, GROUP BY, HAVING, ` +
+            "ORDER BY, LIMIT.",
+          this.current,
+        );
+      }
+      this.fail("Oczekiwano końca zapytania");
+    }
+    return query;
+  }
+
+  /** A query inside parentheses; the opening one has already been read. */
+  private nested(): Query {
+    if (!this.is("SELECT")) this.fail("Oczekiwano „SELECT”");
+    const query = this.select();
+    this.expect(")");
+    return query;
+  }
+
+  private select(): Query {
+    const { start } = this.advance();
 
     const distinct = this.accept("DISTINCT");
     if (this.is("TOP") && this.peek(1).kind === "number") {
@@ -174,23 +204,8 @@ class Parser {
     }
     const limit = this.limit();
 
-    this.accept(";");
-    if (this.current.kind !== "end") {
-      if (this.is(",") && this.tokens[this.index - 1]?.kind === "number") {
-        throw new SqlError("W SQL część dziesiętną oddziela kropka, nie przecinek.", this.current);
-      }
-      const clause =
-        this.current.kind === "word" ? CLAUSES[this.current.text.toUpperCase()] : undefined;
-      if (clause) {
-        throw new SqlError(
-          `${clause} stoi w złym miejscu. Kolejność klauzul: WHERE, GROUP BY, HAVING, ` +
-            "ORDER BY, LIMIT.",
-          this.current,
-        );
-      }
-      this.fail("Oczekiwano końca zapytania");
-    }
-    return { distinct, items, from, where, groupBy, having, orderBy, limit };
+    const span = this.spanFrom(start);
+    return { distinct, items, from, where, groupBy, having, orderBy, limit, span };
   }
 
   private limit(): Limit | null {
@@ -217,17 +232,27 @@ class Parser {
   }
 
   private tableRef(): TableRef {
-    if (this.is("(")) {
-      this.advance();
-      this.rejectSubquery();
-      throw new SqlError(
-        "Nawiasy w FROM nie są obsługiwane.",
-        this.tokens[this.index - 1] as Token,
-      );
+    const { start } = this.current;
+    if (this.accept("(")) {
+      if (!this.is("SELECT")) {
+        throw new SqlError(
+          "Nawiasy w FROM mogą obejmować tylko podzapytanie.",
+          this.tokens[this.index - 1] as Token,
+        );
+      }
+      const query = this.nested();
+      const table = this.alias();
+      if (table === null) {
+        throw new SqlError(
+          "Podzapytanie w FROM musi mieć alias, np. FROM (SELECT ...) AS t.",
+          this.spanFrom(start),
+        );
+      }
+      return { table, alias: null, query, span: this.spanFrom(start) };
     }
     const table = this.name("nazwy tabeli");
     const alias = this.alias();
-    return { table: table.text, alias, span: { start: table.start, end: this.previousEnd } };
+    return { table: table.text, alias, query: null, span: this.spanFrom(start) };
   }
 
   private chain(): Chain {
@@ -326,6 +351,13 @@ class Parser {
       const operator = this.current.kind === "symbol" ? COMPARISONS[this.current.text] : undefined;
       if (operator) {
         this.advance();
+        if (["ANY", "ALL", "SOME"].some((w) => this.is(w)) && this.is("(", this.peek(1))) {
+          throw new SqlError(
+            "ANY, SOME i ALL nie są obsługiwane. Porównaj z (SELECT MAX(...)) lub " +
+              "(SELECT MIN(...)) albo użyj IN.",
+            this.current,
+          );
+        }
         left = this.binary(operator, left, this.additive());
         continue;
       }
@@ -344,7 +376,11 @@ class Parser {
 
       if (this.accept("IN")) {
         this.expect("(");
-        this.rejectSubquery();
+        if (this.is("SELECT")) {
+          const query = this.nested();
+          left = { kind: "inQuery", operand: left, query, negated, span: this.spanFrom(start) };
+          continue;
+        }
         const list = [this.expression()];
         while (this.accept(",")) list.push(this.expression());
         this.expect(")");
@@ -390,12 +426,6 @@ class Parser {
     if (!this.accept("-")) return this.primary();
     const operand = this.unary();
     return { kind: "unary", operator: "-", operand, span: this.spanFrom(start) };
-  }
-
-  private rejectSubquery(): void {
-    if (this.is("SELECT")) {
-      throw new SqlError("Podzapytania pojawią się w etapie 6.", this.current);
-    }
   }
 
   private call(): Expression {
@@ -454,14 +484,19 @@ class Parser {
     if (this.accept("FALSE")) return { kind: "literal", value: 0, span };
 
     if (this.accept("(")) {
-      this.rejectSubquery();
+      if (this.is("SELECT")) {
+        const query = this.nested();
+        return { kind: "subquery", query, span: this.spanFrom(token.start) };
+      }
       const inner = this.expression();
       this.expect(")");
       return { ...inner, span: this.spanFrom(token.start) };
     }
 
-    if (this.is("EXISTS")) {
-      throw new SqlError("Podzapytania pojawią się w etapie 6.", token);
+    if (this.accept("EXISTS")) {
+      this.expect("(");
+      const query = this.nested();
+      return { kind: "exists", query, span: this.spanFrom(token.start) };
     }
     const callable =
       (token.kind === "word" && this.isName()) || ["LEFT", "RIGHT", "MOD"].some((w) => this.is(w));

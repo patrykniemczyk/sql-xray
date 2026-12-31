@@ -107,6 +107,11 @@ function isNull(expression: Expression, nullable: Set<number>, references: Refer
       return sub(expression.operand);
     case "like":
       return sub(expression.operand) || sub(expression.pattern);
+    case "inQuery":
+      return sub(expression.operand);
+    case "subquery":
+    case "exists":
+      return false;
   }
 }
 

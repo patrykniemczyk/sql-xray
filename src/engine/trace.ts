@@ -1,10 +1,40 @@
+import type { StaticType } from "./compile";
 import type { List } from "./list";
 import type { Pitfall } from "./pitfalls";
 import type { Truth, Value } from "./types";
 
 export interface FromStage {
   kind: "from";
-  tables: { name: string; alias: string | null; columns: string[]; rows: List<Value[]> }[];
+  tables: {
+    name: string;
+    alias: string | null;
+    columns: string[];
+    rows: List<Value[]>;
+    /** Set when the table is the result of a subquery. */
+    derived: { sql: string; result: QueryResult } | null;
+  }[];
+}
+
+/** One run of a subquery. */
+export interface SubqueryRun {
+  /** Number of rows returned. */
+  count: number;
+  /** The first column of every row. */
+  values: List<Value>;
+  /** Values of the outer columns listed in `SubqueryInfo.uses`. */
+  bindings: Value[];
+  /** The stages of the subquery, with the outer columns replaced by their values. */
+  open(): { sql: string; result: QueryResult };
+}
+
+export interface SubqueryInfo {
+  text: string;
+  /** How the result is used: as one value, by IN or by EXISTS. */
+  kind: "value" | "list" | "exists";
+  /** Columns of the outer query; empty when the subquery runs only once. */
+  uses: string[];
+  /** The only run of a subquery that uses no outer column. */
+  once: SubqueryRun | null;
 }
 
 export interface JoinSide {
@@ -41,6 +71,8 @@ export interface FilterRow {
   atoms: Truth[];
   /** The rows of a group judged by HAVING. */
   members?: List<Value[]>;
+  /** One run for every correlated subquery of the condition, in their order. */
+  runs?: SubqueryRun[];
 }
 
 /** WHERE judges rows; HAVING judges groups. */
@@ -62,6 +94,7 @@ export interface FilterStage {
   /** All rejected rows, or only the first ones when there are too many. */
   rejectedRows: List<FilterRow>;
   memberColumns?: string[];
+  subqueries: SubqueryInfo[];
 }
 
 export interface GroupStage {
@@ -77,7 +110,11 @@ export interface GroupStage {
 export interface SelectStage {
   kind: "select";
   columns: string[];
+  types: StaticType[];
   rows: List<Value[]>;
+  subqueries: SubqueryInfo[];
+  /** Runs of the correlated subqueries for a row; `null` when there are none. */
+  runsAt: ((row: number) => SubqueryRun[]) | null;
 }
 
 export interface DistinctStage {
@@ -123,6 +160,6 @@ export interface QueryResult {
   order: OrderStage | null;
   limit: LimitStage | null;
   /** The answer to the query, after all stages. */
-  result: { columns: string[]; rows: List<Value[]> };
+  result: { columns: string[]; types: StaticType[]; rows: List<Value[]> };
   pitfalls: Pitfall[];
 }

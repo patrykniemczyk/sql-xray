@@ -1,4 +1,4 @@
-import type { Chain, Expression, Join, Query } from "./ast";
+import type { Chain, Expression, Join } from "./ast";
 import { textKey } from "./collation";
 import { type ColumnResolver, type Compiled, compile, toTruth } from "./compile";
 import { atomsOf, describeCondition } from "./condition";
@@ -6,7 +6,7 @@ import { runSelect } from "./group";
 import { conjunctsOf, findJoinPitfalls } from "./join-pitfalls";
 import { list } from "./list";
 import { parse, quoteName } from "./parser";
-import { findPitfalls } from "./pitfalls";
+import { findPitfalls, selfComparisons } from "./pitfalls";
 import {
   baseRelation,
   type Condition,
@@ -22,41 +22,14 @@ import {
   type Source,
   selectRows,
 } from "./relation";
-import { headers, resolver, type Scope, sameName, textOf } from "./scope";
+import { headers, resolver, type Scope, textOf } from "./scope";
+import { Subqueries } from "./subquery";
 import type { FilterRow, FilterStage, JoinSide, JoinStage, QueryResult } from "./trace";
 import { type Database, type Span, SqlError, type Value } from "./types";
 
 export type * from "./trace";
 
 const format = (value: number) => value.toLocaleString("pl-PL");
-
-function findSources(query: Query, database: Database): Source[] {
-  const sources: Source[] = [];
-  let offset = 0;
-  for (const chain of query.from) {
-    for (const ref of [chain.first, ...chain.joins.map((step) => step.table)]) {
-      const table = database.find((candidate) => sameName(candidate.name, ref.table));
-      if (!table) {
-        const available = database.map((candidate) => candidate.name).join(", ");
-        throw new SqlError(
-          `Nie ma tabeli „${ref.table}”. Dostępne tabele: ${available}.`,
-          ref.span,
-        );
-      }
-      const qualifier = ref.alias ?? table.name;
-      if (sources.some((source) => sameName(source.qualifier, qualifier))) {
-        throw new SqlError(
-          `Nazwa „${qualifier}” występuje w FROM dwa razy. Nadaj tabelom różne aliasy.`,
-          ref.span,
-        );
-      }
-      const { columns, rows } = table;
-      sources.push({ name: table.name, qualifier, columns, rows, offset });
-      offset += columns.length;
-    }
-  }
-  return sources;
-}
 
 /** A compiled condition together with the column equalities that can speed up a join. */
 function joinCondition(
@@ -346,6 +319,7 @@ function filter(
   const whole = compile(expression, resolve);
   const atoms = atomsOf(expression);
   const compiled = atoms.map((atom) => compile(atom, resolve));
+  const traced = scope.subqueries.trace([expression], resolve);
 
   const names = headers(sources);
   const order = [...used, ...names.map((_, index) => index).filter((index) => !used.has(index))];
@@ -357,6 +331,7 @@ function filter(
         values: order.map((column) => row[column] ?? null),
         verdict: toTruth(whole.evaluate(row)),
         atoms: compiled.map((atom) => toTruth(atom.evaluate(row))),
+        ...(traced.runsAt && { runs: traced.runsAt(row) }),
       };
     });
 
@@ -378,14 +353,17 @@ function filter(
       rejectedRows: partial
         ? rowsOf(sampleRejected(sources, factors, whole, limits), null)
         : rowsOf(relation, rejected),
+      subqueries: traced.infos,
     },
   };
 }
 
 export function runQuery(sql: string, database: Database, limits: Limits = LIMITS): QueryResult {
   const query = parse(sql);
-  const sources = findSources(query, database);
-  const scope: Scope = { sources, query, references: new Map() };
+  const inner = (text: string) => runQuery(text, database, limits);
+  const subqueries = new Subqueries(sql, database, inner, limits.pairs);
+  const sources = subqueries.sources(query);
+  const scope: Scope = { sources, query, references: new Map(), subqueries };
 
   let where: Where | null = null;
   if (query.where) {
@@ -410,11 +388,12 @@ export function runQuery(sql: string, database: Database, limits: Limits = LIMIT
   return {
     from: {
       kind: "from",
-      tables: sources.map(({ name, qualifier, columns, rows }) => ({
+      tables: sources.map(({ name, qualifier, columns, rows, derived }) => ({
         name,
         alias: qualifier === name ? null : qualifier,
         columns: columns.map((column) => column.name),
         rows: list(rows.length, (index) => rows[index] as Value[]),
+        derived: derived ?? null,
       })),
     },
     joins: stages,
@@ -429,7 +408,9 @@ export function runQuery(sql: string, database: Database, limits: Limits = LIMIT
     pitfalls: [
       ...findPitfalls(query),
       ...findJoinPitfalls(sql, query, sources, scope.references),
+      ...selfComparisons(sql, query, scope.references),
       ...selected.pitfalls,
+      ...subqueries.pitfalls,
     ],
   };
 }

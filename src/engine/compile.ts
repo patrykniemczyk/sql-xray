@@ -1,6 +1,6 @@
-import type { ArithmeticOperator, ComparisonOperator, Expression } from "./ast";
+import type { ArithmeticOperator, ComparisonOperator, Expression, SubqueryNode } from "./ast";
 import { clean, toNumber } from "./coerce";
-import { compareText, likeMatcher } from "./collation";
+import { compareText, likeMatcher, textKey } from "./collation";
 import { normalizeDate } from "./dates";
 import { buildCall } from "./functions";
 import { type Span, SqlError, type Truth, type Value } from "./types";
@@ -12,11 +12,24 @@ export interface Compiled {
   evaluate(row: Value[]): Value;
 }
 
-export type ColumnResolver = (
-  table: string | null,
-  name: string,
-  span: Span,
-) => { index: number; type: StaticType };
+/** What a subquery returned. */
+export interface Answer {
+  /** Number of rows. */
+  count: number;
+  /** The first column of every row. */
+  values: Value[];
+}
+
+export interface CompiledSubquery {
+  type: StaticType;
+  answer(row: Value[]): Answer;
+}
+
+export interface ColumnResolver {
+  (table: string | null, name: string, span: Span): { index: number; type: StaticType };
+  /** Runs the subqueries of the expressions whose columns this resolves. */
+  subquery?: (node: SubqueryNode) => CompiledSubquery;
+}
 
 /** Supplies the value of an aggregate where groups exist. */
 export type AggregateResolver = (node: Extract<Expression, { kind: "aggregate" }>) => Compiled;
@@ -84,6 +97,46 @@ const COMPARISON_RESULT: Record<Exclude<ComparisonOperator, "<=>">, (order: numb
   ">=": (order) => order >= 0,
 };
 
+/** Finds a value among the answers of a subquery, without comparing it with each of them. */
+function memberTest(
+  operand: Expression,
+  operandType: StaticType,
+  node: SubqueryNode,
+  type: StaticType,
+): (value: Value, answer: Answer) => Truth {
+  const compare = comparator(operand, operandType, node, type);
+  // Values of the same type are equal exactly when their keys are.
+  const key =
+    operandType !== type
+      ? null
+      : type === "number"
+        ? (value: Value) => value
+        : (value: Value) => textKey(String(value));
+  const indexes = new WeakMap<Answer, { keys: Set<Value>; hasNull: boolean }>();
+
+  return (value, answer) => {
+    // Nothing is in an empty set, not even NULL.
+    if (answer.count === 0) return false;
+    if (value === null) return null;
+    if (!key) {
+      let found: Truth = false;
+      for (const other of answer.values) {
+        const order = compare(value, other);
+        found = or(found, order === null ? null : order === 0);
+        if (found) break;
+      }
+      return found;
+    }
+    let index = indexes.get(answer);
+    if (!index) {
+      const present = answer.values.filter((other) => other !== null);
+      index = { keys: new Set(present.map(key)), hasNull: present.length < answer.values.length };
+      indexes.set(answer, index);
+    }
+    return index.keys.has(key(value)) ? true : index.hasNull ? null : false;
+  };
+}
+
 const ARITHMETIC: Record<ArithmeticOperator, (a: number, b: number) => number | null> = {
   "+": (a, b) => a + b,
   "-": (a, b) => a - b,
@@ -112,7 +165,45 @@ export function compile(
     return compiled;
   };
 
+  const subquery = (node: SubqueryNode): CompiledSubquery => {
+    if (resolve.subquery) return resolve.subquery(node);
+    throw new SqlError("Podzapytania nie można użyć w tym miejscu.", node.span);
+  };
+
   switch (expression.kind) {
+    case "subquery": {
+      const inner = subquery(expression);
+      return {
+        type: inner.type,
+        evaluate: (row) => {
+          const { count, values } = inner.answer(row);
+          if (count > 1) {
+            throw new SqlError(
+              `Podzapytanie użyte jako pojedyncza wartość zwróciło ${count} wierszy. Użyj IN ` +
+                "albo sprowadź je do jednego wiersza, np. funkcją MAX lub MIN.",
+              expression.span,
+            );
+          }
+          return values[0] ?? null;
+        },
+      };
+    }
+
+    case "exists": {
+      const inner = subquery(expression);
+      return boolean((row) => inner.answer(row).count > 0);
+    }
+
+    case "inQuery": {
+      const operand = sub(expression.operand);
+      const inner = subquery(expression);
+      const test = memberTest(expression.operand, operand.type, expression, inner.type);
+      return boolean((row) => {
+        const found = test(operand.evaluate(row), inner.answer(row));
+        return expression.negated ? not(found) : found;
+      });
+    }
+
     case "call": {
       const { name, args, span } = expression;
       return buildCall(name, args.map(sub), args, span);
@@ -122,7 +213,9 @@ export function compile(
       if (aggregate) return aggregate(expression);
       throw new SqlError(
         `Funkcji ${expression.name}() nie można użyć w tym miejscu: WHERE i ON sprawdzają ` +
-          "pojedyncze wiersze, zanim powstaną grupy. Warunek dotyczący grupy wpisz w HAVING.",
+          "pojedyncze wiersze, zanim powstaną grupy. Warunek dotyczący grupy wpisz w HAVING, " +
+          `a wartość policzoną z całej tabeli weź z podzapytania: (SELECT ${expression.name}(...) ` +
+          "FROM ...).",
         expression.span,
       );
     }
@@ -140,6 +233,11 @@ export function compile(
 
     case "unary": {
       if (expression.operator === "NOT") {
+        const { operand: inner, span } = expression;
+        // NOT (x IN ...) is x NOT IN ..., with the same trap of NULL.
+        if (inner.kind === "in" || inner.kind === "inQuery") {
+          return sub({ ...inner, negated: !inner.negated, span });
+        }
         const operand = sub(expression.operand);
         return boolean((row) => not(toTruth(operand.evaluate(row))));
       }

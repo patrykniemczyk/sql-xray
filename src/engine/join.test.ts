@@ -174,7 +174,7 @@ describe("join errors", () => {
     ["SELECT * FROM klienci NATURAL JOIN zakupy", "NATURAL JOIN nie jest"],
     ["SELECT * FROM klienci JOIN zakupy USING (id)", "USING nie jest"],
     ["SELECT * FROM klienci, zakupy JOIN miasta ON klienci.id = 1", "nie jest widoczna w tym"],
-    ["SELECT * FROM (SELECT * FROM klienci) x", "etapie 6"],
+    ["SELECT * FROM (SELECT * FROM klienci)", "musi mieć alias"],
     ["SELECT x.* FROM klienci", "Nieznana tabela lub alias"],
     ["SELECT wiek FROM klienci, zakupy", "w tabelach „klienci”, „zakupy”"],
   ])("%s", (sql, message) => {

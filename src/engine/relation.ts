@@ -1,3 +1,4 @@
+import type { QueryResult } from "./trace";
 import type { Column, Value } from "./types";
 
 export interface Source {
@@ -8,6 +9,8 @@ export interface Source {
   rows: Value[][];
   /** Position of the first column of this table in a combined row. */
   offset: number;
+  /** The subquery that produced the table. */
+  derived?: { sql: string; result: QueryResult };
 }
 
 /**

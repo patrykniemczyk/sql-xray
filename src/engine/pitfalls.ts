@@ -1,9 +1,13 @@
 import { children, type Expression, type Query } from "./ast";
+import { sameName, textOf } from "./scope";
 import type { Span } from "./types";
 
 export interface Pitfall {
   code:
     | "null-comparison"
+    | "not-in-null"
+    | "outer-column-selected"
+    | "same-column"
     | "length-bytes"
     | "missing-join-condition"
     | "left-join-where"
@@ -41,6 +45,19 @@ export function findPitfalls(query: Query): Pitfall[] {
         });
       }
     }
+    if (
+      expression.kind === "in" &&
+      expression.negated &&
+      expression.list.some((item) => item.kind === "literal" && item.value === null)
+    ) {
+      found.push({
+        code: "not-in-null",
+        message:
+          "Na liście po NOT IN jest NULL, więc warunek nigdy nie jest TRUE: gdy wartości nie " +
+          "ma na liście, wynik to UNKNOWN. Usuń NULL z listy.",
+        span: expression.span,
+      });
+    }
     if (expression.kind === "call" && expression.name === "LENGTH") {
       found.push({
         code: "length-bytes",
@@ -63,5 +80,41 @@ export function findPitfalls(query: Query): Pitfall[] {
   query.groupBy.forEach(visit);
   if (query.having) visit(query.having);
   for (const { expression } of query.orderBy) visit(expression);
+  return found;
+}
+
+/** Comparisons of a column with itself, typically meant to reach the outer query. */
+export function selfComparisons(
+  sql: string,
+  query: Query,
+  references: Map<Span, number>,
+): Pitfall[] {
+  const found: Pitfall[] = [];
+  const visit = (expression: Expression) => {
+    if (expression.kind === "binary" && expression.operator === "=") {
+      const { left, right } = expression;
+      if (
+        left.kind === "column" &&
+        right.kind === "column" &&
+        sameName(left.name, right.name) &&
+        references.get(left.span) === references.get(right.span)
+      ) {
+        found.push({
+          code: "same-column",
+          message:
+            `Warunek „${textOf(sql, expression)}” porównuje kolumnę z nią samą, więc jest TRUE ` +
+            "dla każdego wiersza bez NULL. W podzapytaniu nazwa bez aliasu oznacza kolumnę " +
+            "tabeli z podzapytania; aby porównać z wierszem zapytania zewnętrznego, nadaj " +
+            "tabelom różne aliasy i pisz je przed kolumnami.",
+          span: expression.span,
+        });
+      }
+    }
+    children(expression).forEach(visit);
+  };
+  const conditions = query.from.flatMap((chain) => chain.joins.map((step) => step.on));
+  for (const condition of [...conditions, query.where, query.having]) {
+    if (condition) visit(condition);
+  }
   return found;
 }
