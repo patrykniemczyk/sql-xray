@@ -4,6 +4,8 @@ Rentgen zapytań SQL do zadań maturalnych z informatyki (dialekt MySQL/MariaDB)
 wykonania zapytania, odrzucone wiersze i grupy oraz ostrzega przed typowymi pułapkami. Działa
 w całości w przeglądarce.
 
+Strona: <https://patrykniemczyk.github.io/sql-xray/>
+
 Instrukcja obsługi jest w aplikacji, w polu „Jak korzystać”.
 
 ## Co potrafi
