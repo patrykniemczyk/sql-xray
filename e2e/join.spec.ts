@@ -15,6 +15,21 @@ test("shows the join with unmatched and repeated rows", async ({ page }) => {
   await expect(join.locator(".sides")).toContainText("Pan Tadeusz");
 });
 
+test("keeps wide tables of unmatched and repeated rows inside their box", async ({ page }) => {
+  await page.setViewportSize({ width: 1100, height: 800 });
+  await example(page, "Złączenie tabel");
+
+  const join = page.getByRole("region", { name: "2. JOIN wypozyczenia" });
+  const side = join.locator(".sides > li").first();
+  const width = async () => (await side.boundingBox())?.width ?? 0;
+  const folded = await width();
+
+  await side.getByText("Wiersze bez pary z uczniowie").click();
+  await side.getByText("Wiersze z kilkoma parami z uczniowie").click();
+  await expect(side.getByRole("table")).toHaveCount(2);
+  expect(await width()).toBe(folded);
+});
+
 test("warns when WHERE undoes a LEFT JOIN", async ({ page }) => {
   await example(page, "Pułapka: LEFT JOIN i WHERE");
 

@@ -140,6 +140,10 @@ export function App() {
       <header className="topbar">
         <h1>sql-xray</h1>
         <p>Rentgen zapytań SQL do zadań maturalnych z informatyki.</p>
+        {/* A new tab, because imported tables do not survive leaving the page. */}
+        <a href="https://github.com/patrykniemczyk/sql-xray" target="_blank" rel="noreferrer">
+          GitHub
+        </a>
       </header>
 
       <main className="layout" style={{ "--split": split } as CSSProperties}>

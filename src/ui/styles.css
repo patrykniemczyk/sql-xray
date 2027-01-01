@@ -80,6 +80,12 @@ kbd {
   color: var(--muted);
 }
 
+.topbar a {
+  margin-left: auto;
+  color: var(--accent);
+  font-size: 0.9rem;
+}
+
 .layout {
   display: grid;
   --gutter: 1.25rem;
@@ -764,6 +770,8 @@ h3 {
 }
 
 .sides li {
+  /* A grid item is otherwise as wide as the widest table inside it. */
+  min-width: 0;
   background: var(--surface-2);
   border-radius: 0.5rem;
   padding: 0.5rem 0.75rem;
@@ -845,6 +853,7 @@ button[aria-expanded="true"] {
 /* Tables */
 
 .scroll {
+  box-sizing: border-box;
   overflow: auto;
   width: fit-content;
   max-width: 100%;

@@ -69,6 +69,15 @@ test("shows the results after a run on a narrow screen", async ({ page }) => {
   await expect(page.getByTestId("pipeline")).toBeInViewport();
 });
 
+test("links to the source code", async ({ page }) => {
+  await page.goto("/");
+
+  await expect(page.getByRole("link", { name: "GitHub" })).toHaveAttribute(
+    "href",
+    "https://github.com/patrykniemczyk/sql-xray",
+  );
+});
+
 test("fits a narrow screen", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 800 });
   await page.goto("/");
